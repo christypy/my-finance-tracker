@@ -1554,7 +1554,7 @@ try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persis
 // 目前開啟的網頁是不是最新版本、跟後端 Apps Script 版本是否一致。
 // 2026-09-15-2：移除獨立的「利息紀錄」分頁，整合進「記帳」——利息／股息現在
 // 就是一筆收入記帳（見 #trQuickInterestBtn），不再有專屬的 InterestRecords 表。
-const FRONTEND_VERSION = '2026-10-27-projects-v3';
+const FRONTEND_VERSION = '2026-11-01-merge-subcat';
 $('#verFrontend').textContent = FRONTEND_VERSION;
 // 記住最近一次從後端拿到的版本號，用來跟前端版本比對，
 // 提醒「忘記在 Apps Script 部署新版本」這種最常見的連線失敗原因。
@@ -1796,7 +1796,7 @@ async function apiPost(action, sheet, data){
 // localStorage。下次打開頁面時，先把上次的快取整份塞進 state 直接畫出來
 // （不用等網路），畫面幾乎是「秒開」；同時背景仍然會照原本的邏輯跟後端要
 // 最新資料，等回來後悄悄更新畫面並覆蓋快取，不會讓使用者一直看到舊資料。
-function cacheKey_(){ return 'fin_cache_v1_' + (cfg.url || 'default'); }
+function cacheKey_(){ return 'fin_cache_v2_' + (cfg.url || 'default'); }
 function saveStateCache_(){
   try{
     const payload = {

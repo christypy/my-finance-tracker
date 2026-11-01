@@ -1,4 +1,4 @@
-const BACKEND_VERSION_ = '2026-10-27-projects-v3';
+const BACKEND_VERSION_ = '2026-11-01-merge-subcat';
 
 const ADVANCE_CATEGORY_NAME_ = '代墊';
 
@@ -37,7 +37,7 @@ const DEFAULT_CATEGORY_TREE_ = {
   expense: [
     { name: '餐飲', subs: ['早餐', '午餐', '晚餐', '飲料', '消夜'] },
     { name: '交通', subs: ['大眾運輸', '加油', '停車', '計程車', '保養'] },
-    { name: '購物', subs: ['日用品', '防曬', '保養品', '化妝品', '服飾', '電器', '其他'] },
+    { name: '購物', subs: ['日用品', '美妝保養', '服飾', '電器', '其他'] },
     { name: '娛樂', subs: ['電影', '遊戲', '訂閱', '旅遊'] },
     { name: '醫療', subs: ['看診', '藥品', '保健品'] },
     { name: '教育', subs: ['書籍', '課程', '學費'] },
@@ -850,6 +850,76 @@ function renameSubCategory_(type, mainName, oldSub, newSub) {
 }
 
 
+// 把同一個主類別底下的多個子類別合併成一個（Categories 清單 + 過去所有記帳／模板／待付款一起改）。
+// 目標名稱若已存在就直接併進去；合併後的子類別放在第一個被合併子類別原本的位置。
+function mergeSubCategories_(type, mainName, fromSubs, toSub) {
+  toSub = String(toSub || '').trim();
+  if (!toSub) throw new Error('名稱不能為空');
+  const from = (fromSubs || []).map(s => String(s).trim()).filter(s => s && s !== toSub);
+  if (!from.length) throw new Error('沒有需要合併的子類別');
+  const isSrc = {};
+  from.forEach(s => { isSrc[s] = true; });
+
+  // 1) Categories 表
+  const rows = categorySheetRows_();
+  if (!rows.some(r => r.type === type && String(r.mainName) === mainName)) throw new Error('主類別不存在');
+  const now = new Date().toISOString();
+  const out = [];
+  let targetExists = rows.some(r => r.type === type && String(r.mainName) === mainName && String(r.subName) === toSub);
+  let inserted = targetExists;
+  rows.forEach(r => {
+    const hit = r.type === type && String(r.mainName) === mainName && isSrc[String(r.subName)];
+    if (!hit) { out.push(r); return; }
+    if (!inserted) {
+      r.subName = toSub;
+      r.updatedAt = now;
+      out.push(r);
+      inserted = true;
+    } // 其餘來源列直接丟掉
+  });
+  rewriteCategorySheet_(out);
+
+  // 2) 過去的記帳／模板（有 type 欄）與待付款（沒有 type 欄，一律是支出）
+  let updated = 0;
+  ['transactions', 'recurring', 'orders'].forEach(key => {
+    const sheet = getSheet_(key);
+    const headerRow = getActualHeaderRow_(key);
+    const idCol = headerRow.indexOf('id');
+    const typeCol = headerRow.indexOf('type');
+    const catCol = headerRow.indexOf('category');
+    const subCol = headerRow.indexOf('subcategory');
+    const updatedAtCol = headerRow.indexOf('updatedAt');
+    if (catCol === -1 || subCol === -1) return;
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return;
+    const range = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn());
+    const values = range.getValues();
+    let changed = false;
+    values.forEach(row => {
+      if (row[idCol] === '' || row[idCol] === null) return;
+      if (typeCol !== -1 && row[typeCol] !== type) return;
+      if (typeCol === -1 && type !== 'expense') return;
+      if (row[catCol] !== mainName || !isSrc[String(row[subCol])]) return;
+      row[subCol] = toSub;
+      if (updatedAtCol !== -1) row[updatedAtCol] = now;
+      changed = true;
+      updated++;
+    });
+    if (changed) range.setValues(values);
+  });
+  return { updated: updated };
+}
+
+// 一次性：在 Apps Script 編輯器選這個函式按「執行」即可。
+// 購物底下的「保養品」「化妝品」「防曬」→ 合併成「美妝保養」（過去紀錄一併改）。
+function mergeShoppingBeautySubs() {
+  const r = mergeSubCategories_('expense', '購物', ['保養品', '化妝品', '防曬'], '美妝保養');
+  const msg = '完成：共更新 ' + r.updated + ' 筆過去紀錄（記帳／模板／待付款）。';
+  Logger.log(msg);
+  return msg;
+}
+
+
 function renameCategoryEverywhere_(payload) {
   const txType = payload && payload.txType;
   const level = payload && payload.level;
@@ -1476,6 +1546,7 @@ function doPost(e) {
       if (action === 'removeMainCategory') return jsonOut_({ ok: true, data: removeMainCategory_(body.data.type, body.data.name) });
       if (action === 'removeSubCategory') return jsonOut_({ ok: true, data: removeSubCategory_(body.data.type, body.data.mainName, body.data.subName) });
       if (action === 'renameMainCategory') return jsonOut_({ ok: true, data: renameMainCategory_(body.data.type, body.data.oldName, body.data.newName) });
+      if (action === 'mergeSubCategories') return jsonOut_({ ok: true, data: mergeSubCategories_(body.data.type, body.data.mainName, body.data.fromSubs, body.data.toSub) });
       if (action === 'renameSubCategory') return jsonOut_({ ok: true, data: renameSubCategory_(body.data.type, body.data.mainName, body.data.oldSub, body.data.newSub) });
       if (action === 'replaceCategoryTree') return jsonOut_({ ok: true, data: replaceCategoryTree_(body.data.type, body.data.tree) });
       if (action === 'reorderMainCategories') return jsonOut_({ ok: true, data: reorderMainCategories_(body.data.type, body.data.order) });
