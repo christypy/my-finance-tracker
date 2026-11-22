@@ -977,6 +977,32 @@
               <button type="button" class="transfer" data-type="transfer">轉帳</button>
             </div>
             <input type="hidden" id="trType" value="expense">
+            <div class="full" id="trModeHead" style="font-size:12px;color:var(--ink-soft);font-weight:600;margin-bottom:-6px;">記帳方式（先選好再填金額，不會清掉已填內容）</div>
+            <div class="full checkbox-row" id="trPendingRow" style="display:none;">
+              <input type="checkbox" id="trPending">
+              <label for="trPending" style="margin:0;">還沒付款（記成「待付款」：先計入該月預算，不動帳戶餘額）</label>
+            </div>
+            <div class="full checkbox-row" id="trSharedRow">
+              <input type="checkbox" id="trShared">
+              <label for="trShared" style="margin:0;">這是跟另一半的共同帳本項目（需要分攤或代墊）</label>
+            </div>
+            <div class="full" id="trLedgerFields" style="display:none;">
+              <div class="map-grid">
+                <label>誰先付款
+                  <select id="trPayer">
+                    <option value="me">我先付</option>
+                    <option value="partner" selected>對方先付</option>
+                  </select>
+                </label>
+                <label>分攤方式
+                  <select id="trSplitMode">
+                    <option value="split">平分（各一半）</option>
+                    <option value="advance">全額代墊</option>
+                  </select>
+                </label>
+              </div>
+              <p class="hint" id="trAdvanceHint" style="display:none; margin-top:6px;">「我先付、全額代墊」代表整筆其實是對方的花費，不用選主/子類別，會直接統一存成「代墊」方便之後辨識。若是「對方先付、全額代墊」，代表整筆其實是你自己的花費，請照常選類別。</p>
+            </div>
             <div class="full tpl-quick-row" id="trTemplateRow" style="display:none;">
               <div class="tpl-quick-label">從模板快速記帳
                 <span class="tpl-quick-hint">點一下帶入內容，調整日期或金額後儲存即可（模板本身的設定請到「模板管理」分頁）</span>
@@ -1015,31 +1041,6 @@
             <label class="full">名稱
               <input type="text" id="trNote" placeholder="例如：午餐、超商、加油">
             </label>
-            <div class="full checkbox-row" id="trPendingRow" style="display:none;">
-              <input type="checkbox" id="trPending">
-              <label for="trPending" style="margin:0;">還沒付款（記成「待付款」：先計入該月預算，不動帳戶餘額）</label>
-            </div>
-            <div class="full checkbox-row" id="trSharedRow">
-              <input type="checkbox" id="trShared">
-              <label for="trShared" style="margin:0;">這是跟另一半的共同帳本項目（需要分攤或代墊）</label>
-            </div>
-            <div class="full" id="trLedgerFields" style="display:none;">
-              <div class="map-grid">
-                <label>誰先付款
-                  <select id="trPayer">
-                    <option value="me">我先付</option>
-                    <option value="partner" selected>對方先付</option>
-                  </select>
-                </label>
-                <label>分攤方式
-                  <select id="trSplitMode">
-                    <option value="split">平分（各一半）</option>
-                    <option value="advance">全額代墊</option>
-                  </select>
-                </label>
-              </div>
-              <p class="hint" id="trAdvanceHint" style="display:none; margin-top:6px;">「我先付、全額代墊」代表整筆其實是對方的花費，不用選主/子類別，會直接統一存成「代墊」方便之後辨識。若是「對方先付、全額代墊」，代表整筆其實是你自己的花費，請照常選類別。</p>
-            </div>
           </form>
           <!-- 儲存/清空按鈕獨立放在表單外面、固定貼在彈出視窗最下方（不會隨內容捲動而被捲出畫面），
                不管上面欄位再長，這幾顆按鈕永遠看得到、點得到。用 form="trForm" 讓 submit 按鈕
@@ -3442,11 +3443,22 @@ function populateTrSubcategories(type, mainName, selectedSub){
 bindInlineCategoryCreation_($('#trCategory'), $('#trSubcategory'), () => $('#trType').value, populateTrCategories, populateTrSubcategories);
 // 付款人規則：「另一半先付」這類錢不是從我的帳戶出的，
 // 帳戶欄一律停用並清空，避免像 9/12 抹布那樣明明是別人付的卻扣了我的現金。
+// 修正：以前一勾「共同帳本」(預設對方先付) 就把已選的帳戶直接清空；
+// 現在先暫存，改回「我先付」或取消勾選時會自動還原，不會害使用者重選。
+let trAccountBackup_ = '';
 function syncPayerAccount_(){
   const isExp = $('#trType').value === 'expense';
   const partner = isExp && $('#trShared').checked && $('#trPayer').value === 'partner';
-  $('#trAccount').disabled = partner;
-  if(partner) $('#trAccount').value = '';
+  const acc = $('#trAccount');
+  if(partner){
+    if(acc.value) trAccountBackup_ = acc.value;
+    acc.value = '';
+    acc.disabled = true;
+  } else {
+    acc.disabled = false;
+    if(!acc.value && trAccountBackup_){ acc.value = trAccountBackup_; }
+    trAccountBackup_ = '';
+  }
 }
 ['#trShared','#trPayer'].forEach(sel => $(sel).addEventListener('change', syncPayerAccount_));
 // 金額直接輸入，不需要 +50/+100 之類的快速加值按鈕；
@@ -3504,6 +3516,7 @@ function setTrType(type, selectedCategory, selectedSub){
   const isTransfer = type === 'transfer';
   $('#trCatRow').style.display = isTransfer ? 'none' : '';
   $('#trSharedRow').style.display = isTransfer ? 'none' : '';
+  $('#trModeHead').style.display = isTransfer ? 'none' : '';
   $('#trTransferToWrap').style.display = isTransfer ? '' : 'none';
   $('#trAccountLabel').textContent = isTransfer ? '從（轉出帳戶）' : '帳戶（選填，會自動增減餘額）';
   $('#trAccount').required = isTransfer;
@@ -5062,6 +5075,7 @@ $('#trFab').addEventListener('click', () => {
 $('#trFormBackdrop').addEventListener('click', () => { $('#trDetails').open = false; });
 
 function resetTransactionForm(){
+  trAccountBackup_ = '';
   trQuickInterestMode = false; // 表單重置／關閉時一併取消利息快速入帳模式，帳戶選單才會恢復正常
   trQuickIncomeCategory = '';
   $('#trId').value = '';
