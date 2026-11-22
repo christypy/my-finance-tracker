@@ -790,6 +790,19 @@
   .pay-modal{ background:var(--card); border-radius:var(--radius); padding:18px; width:100%; max-width:440px; max-height:90vh; overflow:auto; box-shadow:0 20px 50px rgba(58,43,18,.3); }
   .pay-modal h3{ margin:0 0 4px; font-size:17px; }
   .pay-modal .pay-sub{ font-size:13px; color:var(--ink-soft); margin:0 0 12px; }
+
+  /* ---- 記帳表單：記帳方式切換鈕＋即時預覽 ---- */
+  .tr-mode-card{ grid-column:1/-1; background:var(--paper); border:1px solid var(--paper-line); border-radius:var(--radius-sm); padding:10px 12px; display:flex; flex-direction:column; gap:10px; }
+  .tr-ledger{ display:flex; flex-direction:column; gap:10px; padding-top:10px; border-top:1px dashed var(--paper-line); }
+  .tr-mode-row{ display:flex; align-items:center; gap:10px; }
+  .tr-mode-label{ width:46px; flex:none; font-size:12px; color:var(--ink-soft); font-weight:600; }
+  .seg{ display:flex; flex:1; min-width:0; border:1px solid var(--paper-line); border-radius:999px; overflow:hidden; background:var(--card); }
+  .seg button{ flex:1; min-height:34px; padding:6px 8px; font-size:13px; border:none; border-radius:0; background:transparent; color:var(--ink-soft); }
+  .seg button.active{ background:var(--ink); color:#fff; font-weight:600; }
+  .tr-date-chips{ display:flex; gap:6px; margin-top:6px; }
+  .tr-date-chips button{ flex:1; min-height:28px; padding:3px 6px; font-size:12px; }
+  .tr-preview{ grid-column:1/-1; font-size:12.5px; line-height:1.75; background:var(--gold-soft); border:1px solid #ecd8a8; color:#7a4d0e; border-radius:var(--radius-sm); padding:9px 12px; }
+  .tr-preview b{ font-family:'Roboto Slab', serif; }
 </style>
 </head>
 <body>
@@ -977,37 +990,43 @@
               <button type="button" class="transfer" data-type="transfer">轉帳</button>
             </div>
             <input type="hidden" id="trType" value="expense">
-            <div class="full" id="trModeHead" style="font-size:12px;color:var(--ink-soft);font-weight:600;margin-bottom:-6px;">記帳方式（先選好再填金額，不會清掉已填內容）</div>
-            <div class="full checkbox-row" id="trPendingRow" style="display:none;">
-              <input type="checkbox" id="trPending">
-              <label for="trPending" style="margin:0;">還沒付款（記成「待付款」：先計入該月預算，不動帳戶餘額）</label>
-            </div>
-            <div class="full checkbox-row" id="trSharedRow">
-              <input type="checkbox" id="trShared">
-              <label for="trShared" style="margin:0;">這是跟另一半的共同帳本項目（需要分攤或代墊）</label>
-            </div>
-            <div class="full" id="trLedgerFields" style="display:none;">
-              <div class="map-grid">
-                <label>誰先付款
-                  <select id="trPayer">
-                    <option value="me">我先付</option>
-                    <option value="partner" selected>對方先付</option>
-                  </select>
-                </label>
-                <label>分攤方式
-                  <select id="trSplitMode">
-                    <option value="split">平分（各一半）</option>
-                    <option value="advance">全額代墊</option>
-                  </select>
-                </label>
-              </div>
-              <p class="hint" id="trAdvanceHint" style="display:none; margin-top:6px;">「我先付、全額代墊」代表整筆其實是對方的花費，不用選主/子類別，會直接統一存成「代墊」方便之後辨識。若是「對方先付、全額代墊」，代表整筆其實是你自己的花費，請照常選類別。</p>
-            </div>
             <div class="full tpl-quick-row" id="trTemplateRow" style="display:none;">
               <div class="tpl-quick-label">從模板快速記帳
                 <span class="tpl-quick-hint">點一下帶入內容，調整日期或金額後儲存即可（模板本身的設定請到「模板管理」分頁）</span>
               </div>
               <div class="tpl-chip-row" id="trTemplateChips"></div>
+            </div>
+            <!-- 記帳方式：先選「付款狀態」「跟誰分帳」，再填金額；這幾個選擇只改設定、不會動到已填的欄位。
+                 底下的 checkbox／select 是真正儲存用的欄位（維持原 ID），可見的是上面的切換鈕。 -->
+            <div class="tr-mode-card" id="trModeCard">
+              <input type="checkbox" id="trPending" hidden>
+              <div class="tr-mode-row" id="trSharedRow">
+                <span class="tr-mode-label">分帳</span>
+                <div class="seg" id="trShareSeg">
+                  <button type="button" data-v="0" class="active">自己的</button>
+                  <button type="button" data-v="1">和另一半</button>
+                </div>
+                <input type="checkbox" id="trShared" hidden>
+              </div>
+              <div class="tr-ledger" id="trLedgerFields" style="display:none;">
+                <div class="tr-mode-row">
+                  <span class="tr-mode-label">怎麼分</span>
+                  <div class="seg" id="trSplitSeg">
+                    <button type="button" data-v="split" class="active">平分</button>
+                    <button type="button" data-v="advance">全額代墊</button>
+                  </div>
+                </div>
+                <select id="trPayer" hidden>
+                  <option value="me">我先付</option>
+                  <option value="partner" selected>對方先付</option>
+                </select>
+                <select id="trSplitMode" hidden>
+                  <option value="split">平分（各一半）</option>
+                  <option value="advance">全額代墊</option>
+                </select>
+                <p class="hint" style="margin:0;">由下方「付款帳戶」決定誰先付：有選帳戶＝你先付；不選＝對方先付。</p>
+                <p class="hint" id="trAdvanceHint" style="display:none; margin:0;">「我先付、全額代墊」代表整筆其實是對方的花費，不用選主/子類別，會直接統一存成「代墊」方便之後辨識。若是「對方先付、全額代墊」，代表整筆其實是你自己的花費，請照常選類別。</p>
+              </div>
             </div>
             <div class="amount-hero">
               <div class="amount-label">金額</div>
@@ -1025,8 +1044,16 @@
               </label>
             </div>
             <p class="hint full" id="trQuickIncomeHint" style="display:none; margin-top:-4px;">類別：<b id="trQuickIncomeHintName"></b>（利息／股息快速入帳，不用選主／子類別）</p>
+            <label class="full">名稱
+              <input type="text" id="trNote" placeholder="例如：午餐、超商、加油">
+            </label>
             <label>日期
               <input type="date" id="trDate" required>
+              <div class="tr-date-chips" id="trDateChips">
+                <button type="button" class="small" data-back="0">今天</button>
+                <button type="button" class="small" data-back="1">昨天</button>
+                <button type="button" class="small" data-back="2">前天</button>
+              </div>
             </label>
             <label id="trAccountWrap"><span id="trAccountLabel">帳戶（選填，會自動增減餘額）</span>
               <select id="trAccount">
@@ -1038,9 +1065,7 @@
                 <option value="">請選擇</option>
               </select>
             </label>
-            <label class="full">名稱
-              <input type="text" id="trNote" placeholder="例如：午餐、超商、加油">
-            </label>
+            <div class="tr-preview" id="trPreview" style="display:none;"></div>
           </form>
           <!-- 儲存/清空按鈕獨立放在表單外面、固定貼在彈出視窗最下方（不會隨內容捲動而被捲出畫面），
                不管上面欄位再長，這幾顆按鈕永遠看得到、點得到。用 form="trForm" 讓 submit 按鈕
@@ -1050,7 +1075,7 @@
               <button type="button" id="trCancel">清空表單</button>
               <button type="button" id="trToOrderBtn" style="display:none;">改為待付款</button>
               <button type="submit" form="trForm" id="trSaveContinue">儲存並記下一筆</button>
-              <button type="submit" form="trForm" class="primary">儲存記帳</button>
+              <button type="submit" form="trForm" class="primary" id="trSaveBtn">儲存記帳</button>
             </div>
           </div>
         </details>
@@ -2671,7 +2696,7 @@ function renderCalendar(){
   const first = new Date(calYear, calMonth, 1);
   const startOffset = first.getDay(); // 0=週日
   const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = todayStr_();
 
   let cellsHtml = '';
   for(let i = 0; i < startOffset; i++){
@@ -2782,7 +2807,7 @@ function renderTrAvailAndBudget_(){
 
   // 當日支出：有在日曆上點日期就看那天，沒點就預設看「今天」
   const now = new Date();
-  const todayStr = now.toISOString().slice(0,10);
+  const todayStr = todayStr_();
   const dayStr = calSelectedDate || todayStr;
   const dayExpense = trExpenseOfDate_(dayStr);
   const dayLabel = calSelectedDate ? `${calSelectedDate} 支出` : '今天支出';
@@ -2805,7 +2830,9 @@ function renderTrAvailAndBudget_(){
 function ordersOfMonth_(monthStr){
   return (state.orders || []).filter(o => (o.orderDate || '').startsWith(monthStr));
 }
-function todayStr_(){ return new Date().toISOString().slice(0,10); }
+function localDateStr_(d){ return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+// 以前用 toISOString()（UTC）取今天，台灣凌晨 0～8 點會變成「昨天」；改用本地時區
+function todayStr_(){ return localDateStr_(new Date()); }
 function populateOrdCategories_(selMain, selSub){
   const names = getCategoryNames('expense');
   $('#ordCategory').innerHTML = names.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
@@ -3441,25 +3468,106 @@ function populateTrSubcategories(type, mainName, selectedSub){
   populateSubcategorySelect_($('#trSubcategory'), getSubcategories(type, mainName), selectedSub);
 }
 bindInlineCategoryCreation_($('#trCategory'), $('#trSubcategory'), () => $('#trType').value, populateTrCategories, populateTrSubcategories);
-// 付款人規則：「另一半先付」這類錢不是從我的帳戶出的，
-// 帳戶欄一律停用並清空，避免像 9/12 抹布那樣明明是別人付的卻扣了我的現金。
-// 修正：以前一勾「共同帳本」(預設對方先付) 就把已選的帳戶直接清空；
-// 現在先暫存，改回「我先付」或取消勾選時會自動還原，不會害使用者重選。
-let trAccountBackup_ = '';
-function syncPayerAccount_(){
-  const isExp = $('#trType').value === 'expense';
-  const partner = isExp && $('#trShared').checked && $('#trPayer').value === 'partner';
-  const acc = $('#trAccount');
-  if(partner){
-    if(acc.value) trAccountBackup_ = acc.value;
-    acc.value = '';
-    acc.disabled = true;
-  } else {
-    acc.disabled = false;
-    if(!acc.value && trAccountBackup_){ acc.value = trAccountBackup_; }
-    trAccountBackup_ = '';
+// 付款人規則：「另一半先付」或「還沒付款」的錢不會從我的帳戶出，帳戶欄直接隱藏（不清掉已選的值，
+// 改回「我先付」或「已付款」就會原樣出現）；儲存時後端／前端也會強制把這類紀錄的帳戶清空。
+function syncTrAccountVisibility_(){
+  // 帳戶欄永遠顯示：「有沒有選帳戶」就是付款狀態的唯一判斷依據
+  $('#trAccountWrap').style.display = '';
+  const type = $('#trType').value;
+  if(type === 'transfer') return;
+  let label = '帳戶（選填，會自動增減餘額）';
+  if(type === 'expense' && !trQuickInterestMode){
+    label = $('#trShared').checked
+      ? '付款帳戶（有選＝我先付；不選＝對方先付）'
+      : ($('#trId').value ? '付款帳戶（選填，會自動增減餘額）' : '付款帳戶（不選＝還沒付款，記成待付款）');
   }
+  $('#trAccountLabel').textContent = label;
 }
+// 付款狀態自動判斷（不用手動選）：
+//   自己的支出：有選帳戶＝已付款；沒選＝還沒付款（待付款）
+//   跟另一半分帳：有選帳戶＝我先付；沒選＝對方先付
+function autoDeriveTrMode_(){
+  const isExp = $('#trType').value === 'expense';
+  const shared = isExp && $('#trShared').checked;
+  const hasAcc = !!$('#trAccount').value;
+  if(shared) $('#trPayer').value = hasAcc ? 'me' : 'partner';
+  $('#trPending').checked = isExp && !$('#trId').value && !shared && !hasAcc && !trQuickInterestMode;
+  syncTrPendingUI_();
+}
+$('#trAccount').addEventListener('change', autoDeriveTrMode_);
+$('#trShared').addEventListener('change', autoDeriveTrMode_);
+function syncPayerAccount_(){ syncTrModeUI_(); }
+
+// 記帳方式切換鈕 → 反映到真正的欄位（checkbox/select），並更新預覽
+function syncTrModeUI_(){
+  const pending = $('#trPending').checked;
+  const shared = $('#trShared').checked;
+  $$('#trShareSeg button').forEach(b => b.classList.toggle('active', (b.dataset.v === '1') === shared));
+  $$('#trSplitSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === $('#trSplitMode').value));
+  syncTrAccountVisibility_();
+  renderTrPreview_();
+}
+function bindSeg_(segSel, getEl, toValue){
+  $(segSel).addEventListener('click', e => {
+    const btn = e.target.closest('button[data-v]');
+    if(!btn) return;
+    const el = getEl();
+    toValue(el, btn.dataset.v);
+    el.dispatchEvent(new Event('change'));
+  });
+}
+bindSeg_('#trShareSeg', () => $('#trShared'), (el, v) => { el.checked = v === '1'; });
+bindSeg_('#trSplitSeg', () => $('#trSplitMode'), (el, v) => { el.value = v; });
+
+// 即時預覽：存檔前先用一句話確認「這筆會怎麼影響預算、帳戶、共同帳本」，避免記錯
+function renderTrPreview_(){
+  const el = $('#trPreview');
+  if(!el) return;
+  const type = $('#trType').value;
+  const amt = parseFloat($('#trAmount').value) || 0;
+  if(!(amt > 0)){ el.style.display = 'none'; return; }
+  const accName = id => { const a = state.accounts.find(x => x.id === id); return a ? a.name : ''; };
+  const lines = [];
+  if(type === 'transfer'){
+    const f = accName($('#trAccount').value), t = accName($('#trToAccount').value);
+    lines.push(`轉帳 <b>$${fmt(amt)}</b>：${escapeHtml(f || '（未選轉出）')} → ${escapeHtml(t || '（未選轉入）')}，不計入收支`);
+  } else if(type === 'income'){
+    const a = accName($('#trAccount').value);
+    lines.push(`收入 <b>$${fmt(amt)}</b>，` + (a ? `「${escapeHtml(a)}」餘額 +$${fmt(amt)}` : '未選帳戶，不會動任何帳戶餘額'));
+  } else {
+    const shared = $('#trShared').checked;
+    const payer = shared ? $('#trPayer').value : 'me';
+    const mode = shared ? $('#trSplitMode').value : 'personal';
+    const pending = $('#trPending').checked && !$('#trId').value;
+    const mine = myExpenseShare_({ amount: amt, splitMode: mode, payer });
+    const month = ($('#trDate').value || '').slice(0, 7);
+    if(mode === 'advance' && payer === 'me') lines.push(`整筆 <b>$${fmt(amt)}</b> 是對方的花費，<b>不計入你的支出／預算</b>（類別自動為「代墊」）`);
+    else if(mode === 'split') lines.push(`總額 <b>$${fmt(amt)}</b>，平分後你的支出／預算計入 <b>$${fmt(mine)}</b>`);
+    else lines.push(`你的支出／預算計入 <b>$${fmt(mine)}</b>`);
+    if(pending){
+      lines.push(`待付款：先計入 ${escapeHtml(month || '該月')} 月預算，付款確認前不動帳戶餘額`);
+    } else if(payer === 'partner'){
+      lines.push('對方先付，不會從你的任何帳戶扣款');
+    } else {
+      const a = accName($('#trAccount').value);
+      lines.push(a ? `「${escapeHtml(a)}」餘額 −$${fmt(amt)}` : '未選帳戶，不會動任何帳戶餘額');
+    }
+    if(shared){
+      const owed = mode === 'advance' ? amt : amt / 2;
+      lines.push(`共同帳本：${payer === 'me' ? '對方欠你' : '你欠對方'} <b>$${fmt(owed)}</b>${pending ? '（付款後才記入）' : ''}`);
+    }
+  }
+  el.innerHTML = lines.join('<br>');
+  el.style.display = '';
+}
+['#trAmount'].forEach(sel => $(sel).addEventListener('input', renderTrPreview_));
+['#trDate','#trAccount','#trToAccount'].forEach(sel => $(sel).addEventListener('change', renderTrPreview_));
+$$('#trDateChips button').forEach(b => b.addEventListener('click', () => {
+  const d = new Date();
+  d.setDate(d.getDate() - Number(b.dataset.back));
+  $('#trDate').value = localDateStr_(d);
+  renderTrPreview_();
+}));
 ['#trShared','#trPayer'].forEach(sel => $(sel).addEventListener('change', syncPayerAccount_));
 // 金額直接輸入，不需要 +50/+100 之類的快速加值按鈕；
 // 另外數字輸入框在滑鼠停留時用滾輪很容易不小心改動金額，這裡讓輸入框
@@ -3495,7 +3603,7 @@ function myExpenseShare_(t){
   return amt;
 }
 function isAdvanceMode_(){
-  return $('#trType').value !== 'transfer' && $('#trShared').checked && $('#trSplitMode').value === 'advance' && $('#trPayer').value !== 'partner';
+  return $('#trType').value === 'expense' && $('#trShared').checked && $('#trSplitMode').value === 'advance' && $('#trPayer').value !== 'partner';
 }
 function syncCatRowVisibility(){
   const advance = isAdvanceMode_();
@@ -3509,14 +3617,14 @@ function syncCatRowVisibility(){
     quickHint.style.display = trQuickInterestMode ? '' : 'none';
     if(trQuickInterestMode) $('#trQuickIncomeHintName').textContent = trQuickIncomeCategory;
   }
+  syncTrModeUI_();
 }
 function setTrType(type, selectedCategory, selectedSub){
   $('#trType').value = type;
   $$('#trForm .type-toggle button').forEach(b => b.classList.toggle('active', b.dataset.type === type));
   const isTransfer = type === 'transfer';
   $('#trCatRow').style.display = isTransfer ? 'none' : '';
-  $('#trSharedRow').style.display = isTransfer ? 'none' : '';
-  $('#trModeHead').style.display = isTransfer ? 'none' : '';
+  $('#trModeCard').style.display = type === 'expense' ? '' : 'none'; // 付款狀態／分帳只適用於支出
   $('#trTransferToWrap').style.display = isTransfer ? '' : 'none';
   $('#trAccountLabel').textContent = isTransfer ? '從（轉出帳戶）' : '帳戶（選填，會自動增減餘額）';
   $('#trAccount').required = isTransfer;
@@ -3527,25 +3635,25 @@ function setTrType(type, selectedCategory, selectedSub){
   const favoriteAccounts = orderedAccounts.filter(isAccountFavorite);
   const optionsHtmlFor = list => list.map(a => `<option value="${a.id}">${a.name}（${a.type}）</option>`).join('');
   renderTransferAccountOptions_(orderedAccounts, favoriteAccounts, optionsHtmlFor);
-  if(isTransfer){
+  if(type !== 'expense'){
     $('#trShared').checked = false;
     $('#trLedgerFields').style.display = 'none';
   } else {
     $('#trLedgerFields').style.display = $('#trShared').checked ? '' : 'none';
-    populateTrCategories(type, selectedCategory, selectedSub);
   }
+  if(!isTransfer) populateTrCategories(type, selectedCategory, selectedSub);
   if(type !== 'expense') $('#trRecurringId').value = ''; // 收入／轉帳不會是固定支出
   syncCatRowVisibility();
-  syncTrPendingUI_();
+  autoDeriveTrMode_();
 }
 // 「還沒付款」只在「新增支出」時出現；勾選後不需要選帳戶（待付款不動帳戶餘額），名稱必填
 function syncTrPendingUI_(){
-  const canPend = $('#trType').value === 'expense' && !$('#trId').value && !trQuickInterestMode;
-  $('#trPendingRow').style.display = canPend ? '' : 'none';
-  if(!canPend) $('#trPending').checked = false;
   const pending = $('#trPending').checked;
-  $('#trAccountWrap').style.display = pending ? 'none' : '';
   $('#trNote').required = pending;
+  $('#trNote').placeholder = pending ? '例如：蝦皮購物、機票（待付款必填）' : '例如：午餐、超商、加油';
+  const sb = $('#trSaveBtn');
+  if(sb) sb.textContent = pending ? '儲存待付款' : '儲存記帳';
+  syncTrModeUI_();
 }
 $('#trPending').addEventListener('change', syncTrPendingUI_);
 
@@ -4841,7 +4949,7 @@ window.deleteLiability = async id => {
 // ---------- Transactions (記帳) CRUD ----------
 (function initTrDefaults(){
   const now = new Date();
-  $('#trDate').value = now.toISOString().slice(0,10);
+  $('#trDate').value = todayStr_();
   populateTrCategories('expense');
 })();
 
@@ -4922,7 +5030,7 @@ $('#trForm').addEventListener('submit', async e => {
       settled: false
     };
   } else {
-    const shared = $('#trShared').checked;
+    const shared = type === 'expense' && $('#trShared').checked;
     const splitMode = shared ? $('#trSplitMode').value : 'personal';
     const payer = shared ? $('#trPayer').value : 'me';
     // 全額代墊只有在「我先付」時才代表整筆是對方的花費，才統一存成「代墊」；
@@ -5060,7 +5168,7 @@ $('#trDetails').addEventListener('toggle', () => {
     // 那一天；沒有點選日期（單純點「新增記帳」）才預設今天。
     // 編輯既有紀錄時 trId 已先被填入，不會走到這裡覆蓋掉 editTransaction 設定的日期。
     if(!$('#trId').value){
-      $('#trDate').value = calSelectedDate || new Date().toISOString().slice(0,10);
+      $('#trDate').value = calSelectedDate || todayStr_();
     }
     moveTrDetailsToOverlay_();
     setTimeout(() => $('#trAmount').focus(), 150);
@@ -5075,13 +5183,12 @@ $('#trFab').addEventListener('click', () => {
 $('#trFormBackdrop').addEventListener('click', () => { $('#trDetails').open = false; });
 
 function resetTransactionForm(){
-  trAccountBackup_ = '';
   trQuickInterestMode = false; // 表單重置／關閉時一併取消利息快速入帳模式，帳戶選單才會恢復正常
   trQuickIncomeCategory = '';
   $('#trId').value = '';
   $('#trRecurringId').value = '';
   $('#trPending').checked = false;
-  $('#trDate').value = new Date().toISOString().slice(0,10);
+  $('#trDate').value = todayStr_();
   $('#trAmount').value = '';
   $('#trAccount').value = ''; // 新增記帳的帳戶預設為「不指定」，不自動帶入常用現金帳戶
   $('#trToAccount').value = '';
@@ -5130,6 +5237,7 @@ window.editTransaction = id => {
   $('#trSaveContinue').style.display = 'none'; // 編輯既有記帳時不適用批量連續新增
   $('#trToOrderBtn').style.display = t.type === 'expense' ? '' : 'none'; // 只有支出可以改成待付款
   $('#trTemplateRow').style.display = 'none'; // 編輯既有記帳時不能再套用模板（會被誤認成新增）
+  syncTrModeUI_();
   moveTrDetailsToOverlay_();
   $('#trDetails').open = true;
 };
@@ -5189,7 +5297,7 @@ window.applyTemplateToTr = id => {
     $('#trShared').checked = false;
     $('#trLedgerFields').style.display = 'none';
   } else {
-    const shared = recIsShared_(t);
+    const shared = trType === 'expense' && recIsShared_(t);
     $('#trShared').checked = shared;
     $('#trLedgerFields').style.display = shared ? '' : 'none';
     $('#trPayer').value = t.payer === 'partner' ? 'partner' : 'me';
@@ -5198,7 +5306,7 @@ window.applyTemplateToTr = id => {
   syncCatRowVisibility();
   // 選了模板＝固定支出：把模板 id 記成 recurringId，統計會自動歸入「固定支出」，不用另外勾選
   $('#trRecurringId').value = trType === 'expense' ? t.id : '';
-  syncTrPendingUI_();
+  autoDeriveTrMode_();
   $('#trFormTitle').textContent = `新增記帳（已帶入模板：${t.name}）`;
   $('#trSaveContinue').style.display = ''; // 這一律是新增，可以繼續用批量記帳按鈕
   setTimeout(() => $('#trAmount').focus(), 50);
@@ -5725,7 +5833,7 @@ $('#ledgerSettleBtn').addEventListener('click', async () => {
   // 讓這筆結算轉帳也會反映在帳戶餘額與記帳清單上；payer 用來決定金額方向：
   // 'partner' = 對方轉給你（餘額增加），'me' = 你轉給對方（餘額減少）。
   const settlement = (accountId && amount >= 0.01) ? {
-    date: new Date().toISOString().slice(0,10),
+    date: todayStr_(),
     type: 'settlement',
     category: '共同帳本結算',
     subcategory: '',
@@ -5922,6 +6030,7 @@ $('#cfgOpenForm').addEventListener('change', () => {
 if($('#cfgOpenForm').checked && cfg.url && cfg.token){
   $('#trDetails').open = true;
 }
+autoDeriveTrMode_(); // 初始狀態：沒選帳戶 → 待付款
 loadAll();
 </script>
 </body>
