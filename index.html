@@ -594,16 +594,23 @@
   .amount-hero input#trAmount{
     background:transparent; border:none; box-shadow:none; color:#fff;
     font-family:'Roboto Slab', serif; font-size:36px; padding:2px 0; min-height:auto; flex:1; width:100%;
-    -moz-appearance:textfield; /* Firefox：拿掉數字輸入框內建的上下增減箭頭 */
+    min-width:0;
   }
   .amount-hero input#trAmount:focus{ box-shadow:none; }
-  /* Chrome / Safari / Edge：拿掉數字輸入框內建的上下增減箭頭，
-     避免點到箭頭就把金額加減 1，只能用手動輸入的方式改金額 */
-  .amount-hero input#trAmount::-webkit-outer-spin-button,
-  .amount-hero input#trAmount::-webkit-inner-spin-button{
-    -webkit-appearance:none;
-    margin:0;
+  /* 金額計算機：算式結果提示＋運算符號按鈕（手機數字鍵盤沒有 + − × ÷） */
+  .amount-hero #trAmountClear{
+    flex:none; align-self:center; min-width:0; height:36px; padding:0 14px; font-size:14px; white-space:nowrap;
+    background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.3); border-radius:999px; color:#fff;
+    touch-action:manipulation;
   }
+  .amount-calc-result{ font-size:14px; color:#ffe9b3; }
+  .amount-calc-keys{ display:grid; grid-template-columns:repeat(8, 1fr); gap:5px; }
+  .amount-hero .amount-calc-keys button{
+    min-width:0; padding:0; height:36px; font-size:18px; line-height:1;
+    background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.3); border-radius:8px; color:#fff;
+    touch-action:manipulation;
+  }
+  .amount-hero .amount-calc-keys button:active{ background:rgba(255,255,255,.35); }
   .amount-hero input#tplAmount{
     background:transparent; border:none; box-shadow:none; color:#fff;
     font-family:'Roboto Slab', serif; font-size:36px; padding:2px 0; min-height:auto; flex:1; width:100%;
@@ -1032,7 +1039,19 @@
               <div class="amount-label">金額</div>
               <div class="amount-input-row">
                 <span>$</span>
-                <input type="number" id="trAmount" step="0.01" min="0" placeholder="0" required>
+                <input type="text" id="trAmount" inputmode="decimal" autocomplete="off" placeholder="0 或算式 100-50/3" required>
+                <button type="button" id="trAmountClear" aria-label="清除金額">清除</button>
+              </div>
+              <div class="amount-calc-result" id="trCalcResult" aria-live="polite" style="display:none;"></div>
+              <div class="amount-calc-keys" id="trCalcKeys">
+                <button type="button" data-k="+" aria-label="加">+</button>
+                <button type="button" data-k="-" aria-label="減">−</button>
+                <button type="button" data-k="*" aria-label="乘">×</button>
+                <button type="button" data-k="/" aria-label="除">÷</button>
+                <button type="button" data-k="(">(</button>
+                <button type="button" data-k=")">)</button>
+                <button type="button" data-k="back" aria-label="刪除一個字">⌫</button>
+                <button type="button" data-k="=" aria-label="算出結果">=</button>
               </div>
             </div>
             <div class="cat-select-row" id="trCatRow">
@@ -3045,7 +3064,7 @@ async function convertEditingTransactionToOrder_(){
     alert('這筆共同帳本項目已經結算過，不能改成待付款。');
     return;
   }
-  const amount = parseFloat($('#trAmount').value) || 0;
+  const amount = evalAmount_($('#trAmount').value) || 0;
   if(amount <= 0){ alert('請輸入大於 0 的金額。'); return; }
   const date = $('#trDate').value;
   if(!date){ alert('請選擇日期。'); return; }
@@ -3519,12 +3538,108 @@ function bindSeg_(segSel, getEl, toValue){
 bindSeg_('#trShareSeg', () => $('#trShared'), (el, v) => { el.checked = v === '1'; });
 bindSeg_('#trSplitSeg', () => $('#trSplitMode'), (el, v) => { el.value = v; });
 
+// ---------- 金額計算機：金額欄可直接輸入 100-50/3 之類的算式 ----------
+// 自己解析（不用 eval），支援 + - * / 與括號、小數、千分位逗號、全形符號；
+// 結果四捨五入到小數第 2 位。算式不完整或除以 0 回傳 NaN。
+function normalizeAmountExpr_(str){
+  return String(str)
+    .replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)) // 全形 → 半形
+    .replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/[−–—]/g, '-')
+    .replace(/[\s,，$]/g, '')
+    .replace(/=+$/, '');
+}
+function evalAmount_(str){
+  const s = normalizeAmountExpr_(str);
+  let i = 0;
+  const expr = () => {
+    let v = term();
+    while(s[i] === '+' || s[i] === '-') v = s[i++] === '+' ? v + term() : v - term();
+    return v;
+  };
+  const term = () => {
+    let v = factor();
+    while(s[i] === '*' || s[i] === '/') v = s[i++] === '*' ? v * factor() : v / factor();
+    return v;
+  };
+  const factor = () => {
+    if(s[i] === '-'){ i++; return -factor(); }
+    if(s[i] === '+'){ i++; return factor(); }
+    if(s[i] === '('){
+      i++;
+      const v = expr();
+      if(s[i] !== ')') return NaN;
+      i++;
+      return v;
+    }
+    const m = /^(\d+(\.\d*)?|\.\d+)/.exec(s.slice(i));
+    if(!m) return NaN;
+    i += m[0].length;
+    return Number(m[0]);
+  };
+  const v = expr();
+  if(i !== s.length || !isFinite(v)) return NaN;
+  return Math.round((v + Number.EPSILON) * 100) / 100;
+}
+const isAmountExpr_ = str => /[+\-*\/()]/.test(normalizeAmountExpr_(str));
+function renderAmountCalc_(){
+  const el = $('#trCalcResult');
+  const raw = $('#trAmount').value;
+  if(!isAmountExpr_(raw)){ el.style.display = 'none'; return; }
+  const v = evalAmount_(raw);
+  el.textContent = isNaN(v) ? '算式尚未完成' : `= $${fmt(v)}`;
+  el.style.display = '';
+}
+// 把算式換成算出來的數字（算不出來就保留原字串，讓使用者修改）
+function applyAmountCalc_(){
+  const input = $('#trAmount');
+  const v = evalAmount_(input.value);
+  if(isAmountExpr_(input.value) && !isNaN(v)) input.value = String(v);
+  renderAmountCalc_();
+  renderTrPreview_();
+}
+$('#trAmount').addEventListener('input', renderAmountCalc_);
+$('#trAmount').addEventListener('blur', applyAmountCalc_);
+$('#trAmount').addEventListener('keydown', e => {
+  // 有算式時按 Enter／= 只做計算，不直接送出；再按一次 Enter 才儲存
+  if(e.key === '=' || (e.key === 'Enter' && isAmountExpr_(e.target.value))){
+    e.preventDefault();
+    applyAmountCalc_();
+  }
+});
+// 快速清除：一鍵清空金額，游標留在欄位裡可以馬上重打
+$('#trAmountClear').addEventListener('pointerdown', e => e.preventDefault());
+$('#trAmountClear').addEventListener('mousedown', e => e.preventDefault());
+$('#trAmountClear').addEventListener('click', () => {
+  const input = $('#trAmount');
+  input.value = '';
+  input.focus();
+  input.dispatchEvent(new Event('input', { bubbles:true }));
+});
+// 按運算按鈕時不讓輸入框失焦（手機鍵盤才不會收起來、算式也不會被提早結算）
+$('#trCalcKeys').addEventListener('pointerdown', e => e.preventDefault());
+$('#trCalcKeys').addEventListener('mousedown', e => e.preventDefault());
+$('#trCalcKeys').addEventListener('click', e => {
+  const btn = e.target.closest('button');
+  if(!btn) return;
+  const input = $('#trAmount');
+  const k = btn.dataset.k;
+  if(k === '='){ applyAmountCalc_(); return; }
+  const focused = document.activeElement === input;
+  let start = focused ? input.selectionStart : input.value.length;
+  const end = focused ? input.selectionEnd : input.value.length;
+  if(k === 'back' && start === end) start = Math.max(0, start - 1);
+  input.setRangeText(k === 'back' ? '' : k, start, end, 'end');
+  input.focus();
+  input.dispatchEvent(new Event('input', { bubbles:true }));
+});
+
 // 即時預覽：存檔前先用一句話確認「這筆會怎麼影響預算、帳戶、共同帳本」，避免記錯
 function renderTrPreview_(){
   const el = $('#trPreview');
   if(!el) return;
+  renderAmountCalc_();
   const type = $('#trType').value;
-  const amt = parseFloat($('#trAmount').value) || 0;
+  const amt = evalAmount_($('#trAmount').value) || 0;
   if(!(amt > 0)){ el.style.display = 'none'; return; }
   const accName = id => { const a = state.accounts.find(x => x.id === id); return a ? a.name : ''; };
   const lines = [];
@@ -3572,7 +3687,6 @@ $$('#trDateChips button').forEach(b => b.addEventListener('click', () => {
 // 金額直接輸入，不需要 +50/+100 之類的快速加值按鈕；
 // 另外數字輸入框在滑鼠停留時用滾輪很容易不小心改動金額，這裡讓輸入框
 // 在滾輪事件時直接失焦，避免滾動網頁時誤觸改變數字。
-$('#trAmount').addEventListener('wheel', () => { $('#trAmount').blur(); }, { passive:true });
 $('#tplAmount').addEventListener('wheel', () => { $('#tplAmount').blur(); }, { passive:true });
 
 // 「全額代墊」只有在「我先付」的情況下，才代表整筆其實是對方的花費
@@ -5005,7 +5119,7 @@ $('#trForm').addEventListener('submit', async e => {
   const continueBatch = e.submitter && e.submitter.id === 'trSaveContinue';
   const id = $('#trId').value || undefined;
   const type = $('#trType').value;
-  const amount = parseFloat($('#trAmount').value) || 0;
+  const amount = evalAmount_($('#trAmount').value) || 0;
   const accountId = $('#trAccount').value;
   let data;
   if(!$('#trDate').value){ alert('請選擇日期。'); return; }
@@ -5089,6 +5203,7 @@ $('#trForm').addEventListener('submit', async e => {
     if(continueBatch){
       $('#trAmount').value = '';
       $('#trNote').value = '';
+      renderTrPreview_();
       $('#trFormTitle').textContent = '新增記帳（待付款已儲存，繼續記下一筆）';
       renderAll();
       $('#trAmount').focus();
@@ -5124,6 +5239,7 @@ $('#trForm').addEventListener('submit', async e => {
     // 批量記帳模式：保留日期／類別／帳戶／共同帳本設定，只清空金額跟備註，馬上可繼續打下一筆。
     $('#trAmount').value = '';
     $('#trNote').value = '';
+    renderTrPreview_();
     $('#trFormTitle').textContent = '新增記帳（已儲存，繼續記下一筆）';
     renderAll();
     $('#trAmount').focus();
@@ -5203,6 +5319,7 @@ function resetTransactionForm(){
   $('#trSaveContinue').style.display = ''; // 新增模式才需要「儲存並記下一筆」
   $('#trToOrderBtn').style.display = 'none';
   renderTrTemplateChips(); // 新增模式才顯示模板快速選擇（會依有沒有模板自動顯示/隱藏）
+  renderAmountCalc_();
   // 編輯表單存檔/取消後，一律搬回「記帳」分頁原本的位置
   restoreTrDetailsHome_();
 }
