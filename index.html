@@ -5972,7 +5972,7 @@ function reconHeaderDate_(s){
 // 貼上的是網頁原始碼（HTML）。DOMParser 只解析文字，不會執行裡面的程式或載入圖片
 function parseLedgerHtml_(html){
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const lines = [], ignored = [];
+  const lines = [], ignored = [], repays = [];
   let date = '';
   doc.querySelectorAll('div').forEach(el => {
     const d = reconHeaderDate_(el.textContent.trim());
@@ -5982,18 +5982,41 @@ function parseLedgerHtml_(html){
     const money = (el.querySelector('[class*="TransactionItem_name_"] [class*="TransactionItem_message_"]') || {}).textContent || '';
     const amount = Number(money.replace(/[^\d.]/g, ''));
     // 「還款」紀錄不是消費品項，不拿來比對
-    if(amount && !el.className.includes('paidBack')) lines.push({ date, amount, name: name.trim() });
-    else ignored.push(name.trim() + ' ' + money.trim());
+    if(amount && el.className.includes('paidBack')){
+      const payer = el.querySelector('[class*="TransactionItem_payerName_"]');
+      repays.push({ payer: payer ? payer.textContent.trim() : '', amount });
+    } else if(amount){
+      const line = { date, amount, name: name.trim() };
+      const al = el.nextElementSibling && el.nextElementSibling.querySelector('[class*="TransactionItem_allocations_"]');
+      if(al){
+        let map = null;
+        Array.from(al.children).forEach(c => {
+          const s = c.textContent.trim();
+          if(s === '付款'){ map = line.paid = {}; return; }
+          if(s === '分款'){ map = line.share = {}; return; }
+          const n = c.querySelector('[class*="alloName"]'), v = c.querySelector('[class*="alloAmount"]');
+          if(map && n && v) map[n.textContent.trim()] = Number(v.textContent.replace(/[^\d.]/g, ''));
+        });
+      }
+      lines.push(line);
+    } else ignored.push(name.trim() + ' ' + money.trim());
   });
-  return { lines, ignored };
+  return { lines, ignored, repays };
 }
 // 貼上的是網頁全選複製的文字：品名、$金額、付款人、「N人分」依序出現
 function parseLedgerPageText_(text){
   const rows = text.split('\n').map(s => s.trim()).filter(Boolean);
   const money = /^\$\s*[\d,]+(\.\d+)?$/;
-  const lines = [];
+  const lines = [], repays = [];
   let date = '';
+  const toMap = s => Object.fromEntries(s.split(',').filter(Boolean).map(x => { const k = x.lastIndexOf(':'); return [x.slice(0,k), Number(x.slice(k+1))]; }));
   rows.forEach((s, i) => {
+    if(s.startsWith('@')){
+      const part = s.slice(1).split('|');
+      if(part[0] === '還款') repays.push({ payer: part[1], amount: Number(part[2]) });
+      else if(lines.length){ lines[lines.length - 1].paid = toMap(part[0]); lines[lines.length - 1].share = toMap(part[1] || ''); }
+      return;
+    }
     const d = reconHeaderDate_(s);
     if(d){ date = d; return; }
     if(i === 0 || !money.test(s)) return;
@@ -6005,7 +6028,7 @@ function parseLedgerPageText_(text){
       }
     }
   });
-  return { lines, ignored: [] };
+  return { lines, ignored: [], repays };
 }
 function parseReconText_(text){
   if(text.includes('TransactionItem_')) return parseLedgerHtml_(text);
@@ -6129,11 +6152,51 @@ function reconcile_(lines){
   const onlyMine = restT.filter(t => from
     ? t.date >= from && t.date <= to
     : String(t.settled) !== 'true');
-  return { matched, splitMine, splitLine, lateDate, different, forgot, onlyLine: restL, onlyMine, from, to };
+  // 給餘額拆解用：每一組配對 + 完全沒配到的（不限日期區間）
+  const groups = [...matched, ...lateDate, ...different].map(p => ({ lines:[p.line], txs:[p.t] }))
+    .concat(splitMine.map(c => ({ lines:[c.one], txs:c.parts })), splitLine.map(c => ({ lines:c.parts, txs:[c.one] })),
+      restL.map(l => ({ lines:[l], txs:[] })), forgot.map(p => ({ lines:[p.line], txs:[] })), restT.map(t => ({ lines:[], txs:[t] })));
+  return { groups, matched, splitMine, splitLine, lateDate, different, forgot, onlyLine: restL, onlyMine, from, to };
+}
+// 以「我欠對方」為正數。比較帳本餘額和龍寶寶餘額，逐筆列出差在哪裡
+function reconBalance_(groups, repays){
+  const all = groups.flatMap(g => g.lines);
+  if(!all.length || all.some(l => !l.paid || !l.share)) return null;
+  const appEff = t => (t.payer === 'partner' ? 1 : -1) * ledgerOwed(t);
+  const lineEff = (l, me) => (l.share[me] || 0) - (l.paid[me] || 0);
+  const names = [...new Set(all.flatMap(l => Object.keys(l.paid).concat(Object.keys(l.share))))];
+  // 哪個名字是「我」：看哪一個和帳本的欠款方向最一致
+  const agree = me => groups.filter(g => g.lines.length === 1 && g.txs.length === 1 && Math.abs(lineEff(g.lines[0], me) - appEff(g.txs[0])) < 0.01).length;
+  const me = names.sort((a,b) => agree(b) - agree(a))[0];
+  const sum = (arr, f) => arr.reduce((s, x) => s + f(x), 0);
+  const repayEff = sum(repays, r => r.payer === me ? -r.amount : r.amount);
+  const settled = groups.flatMap(g => g.txs).filter(t => String(t.settled) === 'true');
+  const line = sum(all, l => lineEff(l, me)) + repayEff;
+  const app = -ledgerBalance(ledgerUnsettledItems());
+  const rows = groups.map(g => ({ g, lineEff: sum(g.lines, l => lineEff(l, me)), appEff: sum(g.txs, appEff) }))
+    .map(x => Object.assign(x, { diff: x.appEff - x.lineEff }))
+    .filter(x => Math.abs(x.diff) >= 0.01)
+    .sort((a,b) => Math.abs(b.diff) - Math.abs(a.diff));
+  return { me, app, line, rows, settleDiff: -(sum(settled, appEff) + repayEff) };
+}
+function reconBalanceHtml_(b, lineHtml, txHtml, editBtn){
+  if(!b) return '<div class="recon-group">想查「餘額差在哪」，請改用新版的「複製帳款」書籤複製（要包含誰付款、怎麼分）。</div>';
+  const money = n => `${n < 0 ? '−' : ''}$${fmt(Math.abs(n))}`;
+  const signed = n => (n > 0 ? '+' : '') + money(n);
+  const owe = n => n >= 0 ? `你欠對方 ${money(n)}` : `對方欠你 ${money(-n)}`;
+  const effText = n => Math.abs(n) < 0.01 ? '沒有影響' : owe(n);
+  const gap = b.app - b.line;
+  const rows = b.rows.map(x => `<div class="recon-row"><b>${signed(x.diff)}</b><br>`
+    + x.g.lines.map(lineHtml).concat(x.g.txs.map(txHtml)).join('<br>')
+    + `<br>LINE 算「${effText(x.lineEff)}」，帳本算「${effText(x.appEff)}」${x.g.txs.map(editBtn).join('')}</div>`);
+  if(Math.abs(b.settleDiff) >= 0.01) rows.push(`<div class="recon-row"><b>${signed(b.settleDiff)}</b><br>帳本「已結算」的項目合計，和 LINE 的還款金額不一致</div>`);
+  return `<div class="recon-group"><h3>餘額差在哪</h3>帳本：${owe(b.app)}<br>LINE：${owe(b.line)}（以「${escapeHtml(b.me)}」為你）<br>`
+    + (Math.abs(gap) < 0.01 ? '<b>兩邊餘額一致</b>' : `<b>帳本比 LINE ${gap > 0 ? '多欠' : '少欠'} ${money(Math.abs(gap))}</b>，由下面這些加起來（+ 代表讓帳本多欠）：`)
+    + rows.join('') + '</div>';
 }
 function runRecon_(){
   const box = $('#reconResult');
-  const { lines, ignored } = parseReconText_($('#reconText').value);
+  const { lines, ignored, repays = [] } = parseReconText_($('#reconText').value);
   if(!lines.length){
     box.innerHTML = `<div class="empty">沒有讀到任何金額，請確認每一行都有品項和金額。</div>`;
     return;
@@ -6151,6 +6214,7 @@ function runRecon_(){
   const fold = (title, rows) => rows.length ? `<details class="recon-group"><summary>${title}（${rows.length}）</summary>${rows.map(x => `<div class="recon-row">${x}</div>`).join('')}</details>` : '';
   box.innerHTML =
     `<div class="recon-group"><b>${problems ? `有 ${problems} 筆需要處理` : '全部對得上'}</b>（讀到 ${lines.length} 筆）${problems ? `<br>這些合計：LINE 比帳本${gap >= 0 ? '多' : '少'} <b>$${fmt(Math.abs(gap))}</b>` : ''}${r.from ? `<br>比對區間：${r.from} ～ ${r.to}` : '<br>貼上的內容沒有日期，只能用金額比對，「帳本有、LINE 沒有」只列未結算的項目。'}</div>`
+    + reconBalanceHtml_(reconBalance_(r.groups, repays), lineHtml, txHtml, editBtn)
     + group('金額不一樣', r.different.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}<br>差 <b>$${fmt(Math.abs(p.line.amount - Number(p.t.amount)))}</b>${editBtn(p.t)}`))
     + group('可能忘了勾共同帳本', r.forgot.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}（目前是個人支出）${editBtn(p.t)}`))
     + group('LINE 有、帳本沒有', [...r.onlyLine].sort((a,b) => b.amount - a.amount).map(lineHtml))
