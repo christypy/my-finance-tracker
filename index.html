@@ -6062,6 +6062,23 @@ function reconPair_(lines, items, scoreFn){
     return true;
   });
 }
+// 一邊記一筆、另一邊分成 2～3 筆：找合計剛好相同、日期相近、品名都沾得上邊的組合
+function reconCombos_(ones, many, fit){
+  const used = new Set(), out = [];
+  ones.forEach(one => {
+    const c = many.filter(x => !used.has(x) && fit(one, x));
+    let found = null;
+    const search = (start, picked, sum) => {
+      if(found) return;
+      if(picked.length >= 2 && Math.abs(sum - Number(one.amount)) < 0.01){ found = picked; return; }
+      if(picked.length === 3) return;
+      for(let i = start; i < c.length; i++) search(i + 1, picked.concat(c[i]), sum + Number(c[i].amount));
+    };
+    search(0, [], 0);
+    if(found){ found.forEach(x => used.add(x)); out.push({ one, parts: found }); }
+  });
+  return out;
+}
 function reconcile_(lines){
   let restL = lines.slice(), restT = ledgerAllItems_();
   const take = pairs => {
@@ -6076,6 +6093,22 @@ function reconcile_(lines){
     const diff = reconDayDiff_(l, t);
     if((!full && !share) || diff > RECON_DAY_RANGE) return null;
     return (full ? 100 : 80) - diff * 5 + reconSimilar_(l.name, t) * 20;
+  }));
+  const fit = (line, t) => reconDayDiff_(line, t) <= RECON_DAY_RANGE && reconSimilar_(line.name, t) > 0;
+  // LINE 一筆 = 帳本多筆
+  const splitMine = reconCombos_(restL, restT, fit);
+  restL = restL.filter(l => !splitMine.some(c => c.one === l));
+  restT = restT.filter(t => !splitMine.some(c => c.parts.includes(t)));
+  // 帳本一筆 = LINE 多筆
+  const splitLine = reconCombos_(restT, restL, (t, line) => fit(line, t));
+  restT = restT.filter(t => !splitLine.some(c => c.one === t));
+  restL = restL.filter(l => !splitLine.some(c => c.parts.includes(l)));
+  // 金額相同、日期差比較多：7 天內直接列為可能同一筆；8～30 天要品名也相近
+  const lateDate = take(reconPair_(restL, restT, (l, t) => {
+    const diff = reconDayDiff_(l, t), sim = reconSimilar_(l.name, t);
+    if(!same(l.amount, Number(t.amount)) && !same(l.amount, ledgerOwed(t))) return null;
+    if(diff > 30 || (diff > 7 && sim < 0.5)) return null;
+    return 100 - diff * 3 + sim * 20;
   }));
   const different = take(reconPair_(restL, restT, (l, t) => {
     const diff = reconDayDiff_(l, t), sim = reconSimilar_(l.name, t);
@@ -6096,7 +6129,7 @@ function reconcile_(lines){
   const onlyMine = restT.filter(t => from
     ? t.date >= from && t.date <= to
     : String(t.settled) !== 'true');
-  return { matched, different, forgot, onlyLine: restL, onlyMine, from, to };
+  return { matched, splitMine, splitLine, lateDate, different, forgot, onlyLine: restL, onlyMine, from, to };
 }
 function runRecon_(){
   const box = $('#reconResult');
@@ -6111,12 +6144,20 @@ function runRecon_(){
   const editBtn = t => ` <button type="button" class="small" onclick="editLedgerItem('${t.id}')">編輯</button>`;
   const group = (title, rows) => rows.length ? `<div class="recon-group"><h3>${title}（${rows.length}）</h3>${rows.map(x => `<div class="recon-row">${x}</div>`).join('')}</div>` : '';
   const problems = r.different.length + r.forgot.length + r.onlyLine.length + r.onlyMine.length;
+  const sum = arr => arr.reduce((s, x) => s + Number(x.amount), 0);
+  // 真正對不上的部分，讓 LINE 比帳本多（或少）多少
+  const gap = sum(r.onlyLine) + sum(r.forgot.map(p => p.line)) - sum(r.onlyMine)
+    + r.different.reduce((s, p) => s + p.line.amount - Number(p.t.amount), 0);
+  const fold = (title, rows) => rows.length ? `<details class="recon-group"><summary>${title}（${rows.length}）</summary>${rows.map(x => `<div class="recon-row">${x}</div>`).join('')}</details>` : '';
   box.innerHTML =
-    `<div class="recon-group"><b>${problems ? `有 ${problems} 筆需要看一下` : '全部對得上'}</b>（讀到 ${lines.length} 筆，對上 ${r.matched.length} 筆）${r.from ? `<br>比對區間：${r.from} ～ ${r.to}` : '<br>貼上的內容沒有日期，只能用金額比對，「帳本有、LINE 沒有」只列未結算的項目。'}</div>`
+    `<div class="recon-group"><b>${problems ? `有 ${problems} 筆需要處理` : '全部對得上'}</b>（讀到 ${lines.length} 筆）${problems ? `<br>這些合計：LINE 比帳本${gap >= 0 ? '多' : '少'} <b>$${fmt(Math.abs(gap))}</b>` : ''}${r.from ? `<br>比對區間：${r.from} ～ ${r.to}` : '<br>貼上的內容沒有日期，只能用金額比對，「帳本有、LINE 沒有」只列未結算的項目。'}</div>`
     + group('金額不一樣', r.different.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}<br>差 <b>$${fmt(Math.abs(p.line.amount - Number(p.t.amount)))}</b>${editBtn(p.t)}`))
     + group('可能忘了勾共同帳本', r.forgot.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}（目前是個人支出）${editBtn(p.t)}`))
-    + group('LINE 有、帳本沒有', r.onlyLine.map(lineHtml))
-    + group('帳本有、LINE 沒有', r.onlyMine.map(t => txHtml(t) + editBtn(t)))
+    + group('LINE 有、帳本沒有', [...r.onlyLine].sort((a,b) => b.amount - a.amount).map(lineHtml))
+    + group('帳本有、LINE 沒有', [...r.onlyMine].sort((a,b) => b.amount - a.amount).map(t => txHtml(t) + editBtn(t)))
+    + fold('日期不同、金額相同（應該是同一筆，掃一眼即可）', r.lateDate.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}${editBtn(p.t)}`))
+    + fold('分開記、合計相同', r.splitMine.map(c => `${lineHtml(c.one)}<br>${c.parts.map(txHtml).join('<br>')}`)
+        .concat(r.splitLine.map(c => `${c.parts.map(lineHtml).join('<br>')}<br>${txHtml(c.one)}`)))
     + (r.matched.length ? `<details class="recon-group"><summary>已對上（${r.matched.length}）</summary>${r.matched.map(p => `<div class="recon-row">${lineHtml(p.line)}<br>${txHtml(p.t)}${Math.abs(p.line.amount - Number(p.t.amount)) < 0.01 ? '' : '（LINE 記的是分攤金額）'}</div>`).join('')}</details>` : '')
     + group('沒有讀進來的行（請自己確認）', ignored.map(escapeHtml));
 }
