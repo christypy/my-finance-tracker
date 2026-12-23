@@ -1174,6 +1174,11 @@
           </div>
           <div id="reconResult"></div>
         </details>
+        <details class="recon-box" id="noAccBox" style="display:none;">
+          <summary id="noAccTitle">待補付款方式</summary>
+          <p class="hint">近 60 天你付款、但沒選帳戶的支出。選好帳戶就會扣該帳戶餘額；如果餘額已經自己調整過，就不要選。</p>
+          <div id="noAccList"></div>
+        </details>
         <h2 style="font-size:15px;" id="ledgerListTitle">未結算明細</h2>
         <input type="search" id="ledgerSearch" placeholder="搜尋品項、備註、金額、日期（如 全聯、320、12/5）" autocomplete="off">
         <label class="recon-check"><input type="checkbox" id="ledgerShowSettled"> 包含已結算的紀錄</label>
@@ -5870,6 +5875,7 @@ function ledgerBalance(items){
 }
 function renderLedger(){
   renderLedgerList_();
+  renderNoAccount_();
   if(reconActive) runRecon_();
   const items = ledgerUnsettledItems();
   const balance = ledgerBalance(items);
@@ -6178,7 +6184,10 @@ function reconBalance_(groups, repays){
     .map(x => Object.assign(x, { diff: x.appEff - x.lineEff }))
     .filter(x => Math.abs(x.diff) >= 0.01)
     .sort((a,b) => Math.abs(b.diff) - Math.abs(a.diff));
-  return { me, app, line, rows, settleDiff: -(sum(settled, appEff) + repayEff) };
+  const cutoff = reconSettledDate_();
+  const old = x => x.g.txs.length ? x.g.txs.every(t => String(t.settled) === 'true') : x.g.lines.every(l => cutoff && l.date && l.date < cutoff);
+  const open = rows.filter(x => !old(x));
+  return { me, app, line, rows: open, settleDiff: app - line - sum(open, x => x.diff) };
 }
 function reconBalanceHtml_(b, lineHtml, txHtml, editBtn){
   if(!b) return '<div class="recon-group">想查「餘額差在哪」，請改用新版的「複製帳款」書籤複製（要包含誰付款、怎麼分）。</div>';
@@ -6190,7 +6199,7 @@ function reconBalanceHtml_(b, lineHtml, txHtml, editBtn){
   const rows = b.rows.map(x => `<div class="recon-row"><b>${signed(x.diff)}</b><br>`
     + x.g.lines.map(lineHtml).concat(x.g.txs.map(txHtml)).join('<br>')
     + `<br>LINE 算「${effText(x.lineEff)}」，帳本算「${effText(x.appEff)}」${x.g.txs.map(editBtn).join('')}</div>`);
-  if(Math.abs(b.settleDiff) >= 0.01) rows.push(`<div class="recon-row"><b>${signed(b.settleDiff)}</b><br>帳本「已結算」的項目合計，和 LINE 的還款金額不一致</div>`);
+  if(Math.abs(b.settleDiff) >= 0.01) rows.push(`<div class="recon-row"><b>${signed(b.settleDiff)}</b><br>上次結算以前的部分（項目與還款合計的差額，不逐筆列）</div>`);
   return `<div class="recon-group"><h3>餘額差在哪</h3>帳本：${owe(b.app)}<br>LINE：${owe(b.line)}（以「${escapeHtml(b.me)}」為你）<br>`
     + (Math.abs(gap) < 0.01 ? '<b>兩邊餘額一致</b>' : `<b>帳本比 LINE ${gap > 0 ? '多欠' : '少欠'} ${money(Math.abs(gap))}</b>，由下面這些加起來（+ 代表讓帳本多欠）：`)
     + rows.join('') + '</div>';
@@ -6198,7 +6207,6 @@ function reconBalanceHtml_(b, lineHtml, txHtml, editBtn){
 // ---------- 把帳本沒有的項目匯入 ----------
 let reconImportRows = [];
 const reconChoices = new Map(); // 使用者改過的勾選／類別，重畫時保留
-let reconImportAccount = '';
 function reconGuessCategory_(name){
   let best = null, bestSim = 0.49;
   state.transactions.forEach(t => {
@@ -6209,10 +6217,26 @@ function reconGuessCategory_(name){
   if(best) return best.category + '|' + (best.subcategory || '');
   return (state.categories.expense || []).some(c => c.name === '其他') ? '其他|' : '';
 }
-function reconImportPlan_(lines, me, onlyMine){
-  const lastSettled = state.transactions
-    .filter(t => t.type === 'settlement' || String(t.settled) === 'true')
+// 最後一次結算日：這天以前的視為已處理完
+function reconSettledDate_(){
+  return state.transactions
+    .filter(t => t.type === 'settlement' || (t.type === 'expense' && t.splitMode && t.splitMode !== 'personal' && String(t.settled) === 'true'))
     .reduce((d, t) => t.date > d ? t.date : d, '');
+}
+// 品名裡有寫帳戶名稱（例如「藍莓 中信」）就自動帶入；沒寫就留空，之後再補
+function reconGuessAccount_(name){
+  const clean = v => String(v || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  const full = state.accounts.filter(a => clean(a.name).length >= 2 && clean(name).includes(clean(a.name)))
+    .sort((a,b) => b.name.length - a.name.length)[0];
+  if(full) return full.id;
+  const tokens = String(name).trim().split(/\s+/);
+  const last = tokens.length > 1 ? clean(tokens[tokens.length - 1]) : '';
+  const hits = last.length >= 2 ? state.accounts.filter(a => clean(a.name).includes(last)) : [];
+  return hits.length === 1 ? hits[0].id : '';
+}
+function reconIsMine_(l, me){ return l.payer === me && Math.abs(l.mine - l.amount) <= 0.5; }
+function reconImportPlan_(lines, me, onlyMine){
+  const lastSettled = reconSettledDate_();
   const near = (a, b) => Math.abs(a - b) <= 0.5;
   const seen = {};
   return lines.map(l => {
@@ -6222,19 +6246,21 @@ function reconImportPlan_(lines, me, onlyMine){
     const payer = l.payer === me ? 'me' : 'partner';
     const otherShare = payer === 'me' ? l.amount - l.mine : l.mine; // 欠款方那一份
     if(!l.date) row.skip = '沒有日期';
-    else if(near(otherShare, 0)) row.skip = payer === 'me' ? '你自己付、自己負擔，不影響共同帳本' : '對方自己的花費';
+    else if(reconIsMine_(l, me)) row.splitMode = 'personal';
+    else if(near(otherShare, 0)) row.skip = '對方自己的花費';
     else if(Math.abs(otherShare - l.amount) < 0.01) row.splitMode = 'advance';
     else if(near(otherShare, l.amount / 2)) row.splitMode = 'split';
     else row.skip = '分攤比例不是平分或全額，請手動記';
     if(row.skip) return row;
     row.payer = payer;
     row.warn = /上一本|借款|還款|結算|中獎/.test(l.name) ? '看起來不是一般消費'
-      : onlyMine.some(t => Math.abs(Number(t.amount) - l.amount) < 0.01) ? '帳本有同金額的項目，可能已記過'
-      : (lastSettled && l.date <= lastSettled) ? '日期在上次結算之前' : '';
+      : row.splitMode !== 'personal' && onlyMine.some(t => Math.abs(Number(t.amount) - l.amount) < 0.01) ? '帳本有同金額的項目，可能已記過'
+      : (lastSettled && l.date === lastSettled) ? '和上次結算同一天，請確認是否結算過' : '';
     const choice = reconChoices.get(row.key) || {};
     row.checked = choice.checked !== undefined ? choice.checked : !row.warn;
     row.fixedAdvance = row.splitMode === 'advance' && payer === 'me';
     row.cat = choice.cat !== undefined ? choice.cat : reconGuessCategory_(l.name);
+    row.acc = choice.acc !== undefined ? choice.acc : (payer === 'me' ? reconGuessAccount_(l.name) : '');
     return row;
   });
 }
@@ -6249,18 +6275,18 @@ function reconImportHtml_(rows){
     const list = cats.some(c => c[0] === sel) ? cats : [[sel, sel.replace('|', '／') || '請選類別']].concat(cats);
     return list.map(c => `<option value="${escapeHtml(c[0])}"${c[0] === sel ? ' selected' : ''}>${escapeHtml(c[1])}</option>`).join('');
   };
+  const accountOptions = sel => sortAccountsForSelect(state.accounts).map(a => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
   const count = rows.filter(r => !r.skip && r.checked).length;
-  const needAccount = rows.some(r => !r.skip && r.payer === 'me');
   return `<div class="recon-group"><h3>LINE 有、帳本沒有（${rows.length}）</h3>`
     + rows.map((r, i) => {
       const l = r.line;
       const title = `${l.date} ${escapeHtml(l.name)} <b>$${fmt(l.amount)}</b>`;
       if(r.skip) return `<div class="recon-row">${title}<br>不匯入：${r.skip}</div>`;
       return `<div class="recon-row"><label class="recon-check"><input type="checkbox" data-imp="${i}"${r.checked ? ' checked' : ''}><span>${title}</span></label>`
-        + `${r.payer === 'me' ? '我付' : '對方付'} · ${r.splitMode === 'advance' ? '全額代墊' : '平分'}${r.warn ? ` · <b>${r.warn}，預設不勾</b>` : ''}`
-        + (r.fixedAdvance ? ' · 類別：代墊' : `<select data-impcat="${i}">${options(r.cat)}</select>`) + `</div>`;
+        + `${r.payer === 'me' ? '我付' : '對方付'} · ${{ personal:'個人支出', advance:'全額代墊', split:'平分' }[r.splitMode]}${r.warn ? ` · <b>${r.warn}，預設不勾</b>` : ''}`
+        + (r.fixedAdvance ? ' · 類別：代墊' : `<select data-impcat="${i}">${options(r.cat)}</select>`)
+        + (r.payer === 'me' ? `<select data-impacc="${i}"><option value="">付款方式之後再補</option>${accountOptions(r.acc)}</select>` : '') + `</div>`;
     }).join('')
-    + (needAccount ? `<label>「我付」的項目要扣哪個帳戶<select id="reconImportAcc"><option value="">不指定（不扣帳戶餘額）</option>${sortAccountsForSelect(state.accounts).map(a => `<option value="${a.id}"${a.id === reconImportAccount ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}</select></label>` : '')
     + `<div class="form-actions"><button type="button" class="primary" id="reconImportBtn"${count ? '' : ' disabled'}>匯入勾選的 ${count} 筆</button></div></div>`;
 }
 function reconImport_(){
@@ -6273,7 +6299,7 @@ function reconImport_(){
     const tx = {
       id: newClientId_(), date: r.line.date, type: 'expense',
       category: category || '其他', subcategory: subcategory || '', amount: r.line.amount,
-      accountId: r.payer === 'me' ? reconImportAccount : '',
+      accountId: r.payer === 'me' ? r.acc : '',
       note: r.line.name, payer: r.payer, splitMode: r.splitMode,
       settled: false, recurringId: '', updatedAt: new Date().toISOString()
     };
@@ -6287,12 +6313,13 @@ function reconImport_(){
 }
 $('#reconResult').addEventListener('change', e => {
   const el = e.target;
-  if(el.id === 'reconImportAcc'){ reconImportAccount = el.value; return; }
-  const i = el.dataset.imp !== undefined ? el.dataset.imp : el.dataset.impcat;
+  const i = el.dataset.imp ?? el.dataset.impcat ?? el.dataset.impacc;
   if(i === undefined) return;
   const row = reconImportRows[i];
-  if(el.dataset.imp !== undefined) row.checked = el.checked; else row.cat = el.value;
-  reconChoices.set(row.key, { checked: row.checked, cat: row.cat });
+  if(el.dataset.imp !== undefined) row.checked = el.checked;
+  else if(el.dataset.impacc !== undefined) row.acc = el.value;
+  else row.cat = el.value;
+  reconChoices.set(row.key, { checked: row.checked, cat: row.cat, acc: row.acc });
   const count = reconImportRows.filter(r => !r.skip && r.checked).length;
   const btn = $('#reconImportBtn');
   btn.textContent = `匯入勾選的 ${count} 筆`;
@@ -6310,6 +6337,29 @@ $('#reconPasteBtn').addEventListener('click', async () => {
   }
   $('#reconRunBtn').click();
 });
+function renderNoAccount_(){
+  const since = new Date(Date.parse(todayStr_()) - 60 * 86400000).toISOString().slice(0,10);
+  const items = state.transactions.filter(t => t.type === 'expense' && !t.accountId && !t.projectId
+    && t.payer !== 'partner' && t.payer !== 'sister' && t.date >= since).sort((a,b) => a.date < b.date ? 1 : -1);
+  $('#noAccBox').style.display = items.length ? '' : 'none';
+  $('#noAccTitle').textContent = `待補付款方式（${items.length}）`;
+  const options = sortAccountsForSelect(state.accounts).map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+  $('#noAccList').innerHTML = items.map(t => `<div class="recon-row">${t.date} ${escapeHtml(t.note || t.category || '')} <b>$${fmt(t.amount)}</b>
+    <select data-noacc="${t.id}"><option value="">選付款帳戶…</option>${options}</select></div>`).join('');
+}
+$('#noAccList').addEventListener('change', e => {
+  const t = state.transactions.find(x => x.id === e.target.dataset.noacc);
+  if(!t || !e.target.value) return;
+  const deltas = {};
+  accumulateLocalDelta_(t, -1, deltas);
+  const tx = Object.assign({}, t, { accountId: e.target.value, updatedAt: new Date().toISOString() });
+  accumulateLocalDelta_(tx, 1, deltas);
+  upsertLocal('transactions', tx);
+  applyLocalDeltas_(deltas);
+  enqueueOp_('updateTransactionTx', Object.assign({}, tx));
+  renderAll();
+  renderNoAccount_();
+});
 function runRecon_(){
   const box = $('#reconResult');
   const { lines, ignored, repays = [] } = parseReconText_($('#reconText').value);
@@ -6324,14 +6374,42 @@ function runRecon_(){
   const group = (title, rows) => rows.length ? `<div class="recon-group"><h3>${title}（${rows.length}）</h3>${rows.map(x => `<div class="recon-row">${x}</div>`).join('')}</div>` : '';
   const problems = r.different.length + r.forgot.length + r.onlyLine.length + r.onlyMine.length;
   const balanceInfo = reconBalance_(r.groups, repays);
+  const cutoff = reconSettledDate_();
+  const isSettled = t => String(t.settled) === 'true';
+  const isOld = l => cutoff && l.date && l.date < cutoff;
+  let hidden = 0;
+  const keep = (arr, drop) => arr.filter(x => { const out = drop(x); if(out) hidden++; return !out; });
+  r.matched = keep(r.matched, p => isSettled(p.t));
+  r.lateDate = keep(r.lateDate, p => isSettled(p.t));
+  r.different = keep(r.different, p => isSettled(p.t));
+  r.splitMine = keep(r.splitMine, c => c.parts.every(isSettled));
+  r.splitLine = keep(r.splitLine, c => isSettled(c.one));
+  r.onlyMine = keep(r.onlyMine, isSettled);
+  r.onlyLine = keep(r.onlyLine, isOld);
+  r.forgot = keep(r.forgot, p => isOld(p.line));
+  if(balanceInfo){
+    const me = balanceInfo.me;
+    // 自己的花費本來就該是個人支出：找得到同金額的個人支出就算對上
+    const usedPersonal = new Set(r.forgot.map(p => p.t));
+    const done = [];
+    r.forgot = r.forgot.filter(p => { if(!reconIsMine_(p.line, me)) return true; done.push(p); return false; });
+    const personal = state.transactions.filter(t => t.type === 'expense' && (!t.splitMode || t.splitMode === 'personal') && !usedPersonal.has(t));
+    const late = reconPair_(r.onlyLine.filter(l => reconIsMine_(l, me)), personal, (l, t) => {
+      const diff = reconDayDiff_(l, t);
+      return (l.date && Math.abs(l.amount - Number(t.amount)) < 0.01 && diff <= 7) ? 100 - diff * 5 + reconSimilar_(l.name, t) * 20 : null;
+    });
+    r.matched = r.matched.concat(done, late);
+    r.onlyLine = r.onlyLine.filter(l => !late.some(p => p.line === l) && !(l.payer !== me && l.mine === 0));
+  }
   reconImportRows = balanceInfo ? reconImportPlan_(r.onlyLine, balanceInfo.me, r.onlyMine) : [];
+  const sharedOnly = arr => balanceInfo ? arr.filter(l => !reconIsMine_(l, balanceInfo.me)) : arr;
   const sum = arr => arr.reduce((s, x) => s + Number(x.amount), 0);
   // 真正對不上的部分，讓 LINE 比帳本多（或少）多少
-  const gap = sum(r.onlyLine) + sum(r.forgot.map(p => p.line)) - sum(r.onlyMine)
+  const gap = sum(sharedOnly(r.onlyLine)) + sum(r.forgot.map(p => p.line)) - sum(r.onlyMine)
     + r.different.reduce((s, p) => s + p.line.amount - Number(p.t.amount), 0);
   const fold = (title, rows) => rows.length ? `<details class="recon-group"><summary>${title}（${rows.length}）</summary>${rows.map(x => `<div class="recon-row">${x}</div>`).join('')}</details>` : '';
   box.innerHTML =
-    `<div class="recon-group"><b>${problems ? `有 ${problems} 筆需要處理` : '全部對得上'}</b>（讀到 ${lines.length} 筆）${problems ? `<br>這些合計：LINE 比帳本${gap >= 0 ? '多' : '少'} <b>$${fmt(Math.abs(gap))}</b>` : ''}${r.from ? `<br>比對區間：${r.from} ～ ${r.to}` : '<br>貼上的內容沒有日期，只能用金額比對，「帳本有、LINE 沒有」只列未結算的項目。'}</div>`
+    `<div class="recon-group"><b>${problems ? `有 ${problems} 筆需要處理` : '全部對得上'}</b>（讀到 ${lines.length} 筆${hidden ? `，已結算的 ${hidden} 筆不列` : ''}）${problems ? `<br>這些合計：LINE 比帳本${gap >= 0 ? '多' : '少'} <b>$${fmt(Math.abs(gap))}</b>` : ''}${r.from ? `<br>比對區間：${r.from} ～ ${r.to}` : '<br>貼上的內容沒有日期，只能用金額比對，「帳本有、LINE 沒有」只列未結算的項目。'}</div>`
     + reconBalanceHtml_(balanceInfo, lineHtml, txHtml, editBtn)
     + group('金額不一樣', r.different.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}<br>差 <b>$${fmt(Math.abs(p.line.amount - Number(p.t.amount)))}</b>${editBtn(p.t)}`))
     + group('可能忘了勾共同帳本', r.forgot.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}（目前是個人支出）${editBtn(p.t)}`))
