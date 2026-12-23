@@ -1165,7 +1165,7 @@
         <!-- 核對：貼上 LINE 記帳內容，自動找出兩邊不一樣的地方 -->
         <details class="recon-box" id="reconBox">
           <summary>核對 LINE 記帳（找出哪幾筆對不上）</summary>
-          <p class="hint">把 LINE 的記帳訊息整段貼進來，一行一筆，例如「12/5 晚餐 320」。只有日期的那一行，會套用到它下面的項目。</p>
+          <p class="hint">龍寶寶帳本：打開帳本網頁，先滑到要核對的最早日期，全選、複製，直接貼進來（不用整理）。也可以自己一行打一筆，例如「12/5 晚餐 320」。</p>
           <textarea id="reconText" rows="7" placeholder="12/5 晚餐 320&#10;12/6 全聯 $1,250&#10;12/8 電影票 600"></textarea>
           <div class="form-actions">
             <button type="button" class="primary" id="reconRunBtn">開始核對</button>
@@ -5962,7 +5962,54 @@ function reconDate_(y, m, d){
   const check = new Date(out + 'T00:00:00Z');
   return (!isNaN(check) && check.toISOString().slice(0,10) === out) ? out : '';
 }
+// 龍寶寶帳本網頁：「今日／昨日／2026-12-20」這種日期標題
+function reconHeaderDate_(s){
+  const today = todayStr_();
+  if(s === '今日' || s === '今天') return today;
+  if(s === '昨日' || s === '昨天') return new Date(Date.parse(today) - 86400000).toISOString().slice(0,10);
+  return /^20\d{2}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+// 貼上的是網頁原始碼（HTML）。DOMParser 只解析文字，不會執行裡面的程式或載入圖片
+function parseLedgerHtml_(html){
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const lines = [], ignored = [];
+  let date = '';
+  doc.querySelectorAll('div').forEach(el => {
+    const d = reconHeaderDate_(el.textContent.trim());
+    if(d && !el.children.length){ date = d; return; }
+    if(!/(^|\s)TransactionItem_container_/.test(el.className)) return;
+    const name = (el.querySelector('[class*="TransactionItem_name_"] [class*="TransactionItem_description_"]') || {}).textContent || '';
+    const money = (el.querySelector('[class*="TransactionItem_name_"] [class*="TransactionItem_message_"]') || {}).textContent || '';
+    const amount = Number(money.replace(/[^\d.]/g, ''));
+    // 「還款」紀錄不是消費品項，不拿來比對
+    if(amount && !el.className.includes('paidBack')) lines.push({ date, amount, name: name.trim() });
+    else ignored.push(name.trim() + ' ' + money.trim());
+  });
+  return { lines, ignored };
+}
+// 貼上的是網頁全選複製的文字：品名、$金額、付款人、「N人分」依序出現
+function parseLedgerPageText_(text){
+  const rows = text.split('\n').map(s => s.trim()).filter(Boolean);
+  const money = /^\$\s*[\d,]+(\.\d+)?$/;
+  const lines = [];
+  let date = '';
+  rows.forEach((s, i) => {
+    const d = reconHeaderDate_(s);
+    if(d){ date = d; return; }
+    if(i === 0 || !money.test(s)) return;
+    // 後面幾行內要接著「N人分」才是一筆帳；展開的分款明細不算
+    for(let j = i + 1; j <= i + 4 && j < rows.length && !money.test(rows[j]); j++){
+      if(/\d+\s*人分/.test(rows[j])){
+        lines.push({ date, amount: Number(s.replace(/[^\d.]/g, '')), name: rows[i - 1] });
+        break;
+      }
+    }
+  });
+  return { lines, ignored: [] };
+}
 function parseReconText_(text){
+  if(text.includes('TransactionItem_')) return parseLedgerHtml_(text);
+  if(/\d+\s*人分/.test(text)) return parseLedgerPageText_(text);
   const lines = [], ignored = [];
   let currentDate = '';
   text.split('\n').forEach(raw => {
