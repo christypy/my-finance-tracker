@@ -526,6 +526,15 @@
   .checkbox-row{ display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; color:var(--ink-soft); }
   .checkbox-row input[type="checkbox"]{ min-height:auto; width:17px; height:17px; padding:0; }
 
+  .recon-box{margin:0 0 16px; padding:10px 12px; border:1px dashed var(--paper-line); border-radius:var(--radius);}
+  .recon-box summary{cursor:pointer; font-weight:700;}
+  .recon-box textarea{width:100%; box-sizing:border-box; margin:0 0 8px; font:inherit;}
+  #ledgerSearch{width:100%; box-sizing:border-box; margin-bottom:6px;}
+  .recon-check{display:flex; flex-direction:row; align-items:center; gap:6px; margin-bottom:10px; font-size:13px;}
+  .recon-check input{width:auto; margin:0;}
+  .recon-group{margin-top:12px;}
+  .recon-group h3{font-size:14px; margin:0 0 6px;}
+  .recon-row{border-top:1px solid var(--paper-line); padding:7px 0; font-size:13px; line-height:1.6; overflow-wrap:anywhere;}
   .ledger-hero{
     background:linear-gradient(135deg, #3b2a1a, var(--gold));
     color:#fff; border-radius:var(--radius); padding:20px; margin-bottom:16px;
@@ -1153,7 +1162,21 @@
         <div class="form-actions" style="margin-bottom:16px;">
           <button type="button" class="primary" id="ledgerSettleBtn">結算 / 標記已轉帳完成</button>
         </div>
-        <h2 style="font-size:15px;">未結算明細</h2>
+        <!-- 核對：貼上 LINE 記帳內容，自動找出兩邊不一樣的地方 -->
+        <details class="recon-box" id="reconBox">
+          <summary>核對 LINE 記帳（找出哪幾筆對不上）</summary>
+          <p class="hint">把 LINE 的記帳訊息整段貼進來，一行一筆，例如「12/5 晚餐 320」。只有日期的那一行，會套用到它下面的項目。</p>
+          <textarea id="reconText" rows="7" placeholder="12/5 晚餐 320&#10;12/6 全聯 $1,250&#10;12/8 電影票 600"></textarea>
+          <div class="form-actions">
+            <button type="button" class="primary" id="reconRunBtn">開始核對</button>
+            <button type="button" class="small" id="reconClearBtn">清除</button>
+          </div>
+          <div id="reconResult"></div>
+        </details>
+        <h2 style="font-size:15px;" id="ledgerListTitle">未結算明細</h2>
+        <input type="search" id="ledgerSearch" placeholder="搜尋品項、備註、金額、日期（如 全聯、320、12/5）" autocomplete="off">
+        <label class="recon-check"><input type="checkbox" id="ledgerShowSettled"> 包含已結算的紀錄</label>
+        <div class="hint" id="ledgerSearchSummary" style="display:none;"></div>
         <div class="item-list" id="ledgerList"></div>
       </div>
 
@@ -5845,6 +5868,8 @@ function ledgerBalance(items){
   return items.reduce((sum, t) => sum + (t.payer === 'partner' ? -ledgerOwed(t) : ledgerOwed(t)), 0);
 }
 function renderLedger(){
+  renderLedgerList_();
+  if(reconActive) runRecon_();
   const items = ledgerUnsettledItems();
   const balance = ledgerBalance(items);
   const valueEl = $('#ledgerBalanceValue');
@@ -5860,33 +5885,207 @@ function renderLedger(){
     hintEl.textContent = '累積夠多、方便轉帳時，可以按下方「結算」一次結清。';
   }
 
+}
+// 全部共同帳本支出（含已結算），核對與搜尋用
+function ledgerAllItems_(){
+  return state.transactions.filter(t => t.type === 'expense' && t.splitMode && t.splitMode !== 'personal');
+}
+// 每個空格分開的關鍵字都要符合；日期打 12/5 或 2026-12-05 都可以，金額可打 1250 或 1,250
+function ledgerMatchesQuery_(t, query){
+  const [, m, d] = String(t.date || '').split('-').map(Number);
+  const text = [t.category, t.subcategory, t.note, t.date].join(' ').toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every(q => {
+    const md = q.match(/^(\d{1,2})\/(\d{1,2})$/);
+    if(md) return +md[1] === m && +md[2] === d;
+    const num = q.replace(/[$,元]/g, '');
+    if(/^\d+(\.\d+)?$/.test(num) && (Number(t.amount) === +num || ledgerOwed(t) === +num)) return true;
+    return text.includes(q);
+  });
+}
+function renderLedgerList_(){
+  const query = $('#ledgerSearch').value.trim();
+  const showSettled = $('#ledgerShowSettled').checked;
+  const pool = showSettled ? ledgerAllItems_() : ledgerUnsettledItems();
+  const items = query ? pool.filter(t => ledgerMatchesQuery_(t, query)) : pool;
+  $('#ledgerListTitle').textContent = showSettled ? '共同帳本明細（含已結算）' : '未結算明細';
+
+  const summary = $('#ledgerSearchSummary');
+  summary.style.display = query ? '' : 'none';
+  if(query){
+    const total = items.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    summary.textContent = `找到 ${items.length} 筆，金額合計 $${fmt(total)}`;
+  }
+
   const list = $('#ledgerList');
   if(!items.length){
-    list.innerHTML = `<div class="empty">目前沒有未結算的共同帳本項目。</div>`;
+    list.innerHTML = `<div class="empty">${query ? '找不到符合的項目。' + (showSettled ? '' : '可以勾選「包含已結算的紀錄」再找找看。') : '目前沒有共同帳本項目。'}</div>`;
     return;
   }
   const sorted = [...items].sort((a,b) => (a.date < b.date ? 1 : -1));
   list.innerHTML = sorted.map(t => {
     const owed = ledgerOwed(t);
+    const settled = String(t.settled) === 'true';
     const payerLabel = t.payer === 'partner' ? '對方付' : '我付';
     const modeLabel = t.splitMode === 'advance' ? '全額代墊' : '平分';
     const direction = t.payer === 'partner' ? '你欠對方' : '對方欠你';
     return `<div class="item-card">
       <div class="item-top">
         <div>
-          <div class="item-name">${t.category || '其他'}</div>
-          <div class="item-note">${t.date} · ${payerLabel} · ${modeLabel}${t.note ? ' · ' + t.note : ''}</div>
+          <div class="item-name">${escapeHtml(ledgerItemName_(t))}</div>
+          <div class="item-note">${t.date} · ${payerLabel} · ${modeLabel}${t.note ? ' · ' + escapeHtml(t.note) : ''}</div>
         </div>
         <div class="item-value">$${fmt(t.amount)}</div>
       </div>
-      <div class="item-meta"><span>${direction} <b>$${fmt(owed)}</b></span></div>
+      <div class="item-meta"><span>${settled ? '已結算 · ' : ''}${direction} <b>$${fmt(owed)}</b></span></div>
       <div class="item-actions">
         <button class="small" onclick="editLedgerItem('${t.id}')">編輯</button>
-        <button class="small danger" onclick="deleteTransaction('${t.id}')">刪除</button>
+        ${settled ? '' : `<button class="small danger" onclick="deleteTransaction('${t.id}')">刪除</button>`}
       </div>
     </div>`;
   }).join('');
 }
+function ledgerItemName_(t){
+  return (t.category || '其他') + (t.subcategory ? '／' + t.subcategory : '');
+}
+
+// ---------- 核對 LINE 記帳 ----------
+let reconActive = false;
+const RECON_DAY_RANGE = 3; // 兩邊日期差幾天內視為可能同一筆
+
+function reconDate_(y, m, d){
+  const today = todayStr_();
+  const make = yy => `${yy}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  let year = y || Number(today.slice(0,4));
+  // 沒寫年份又落在未來一週以後，視為去年（例如一月核對十二月）
+  if(!y && (Date.parse(make(year)) - Date.parse(today)) / 86400000 > 7) year--;
+  const out = make(year);
+  const check = new Date(out + 'T00:00:00Z');
+  return (!isNaN(check) && check.toISOString().slice(0,10) === out) ? out : '';
+}
+function parseReconText_(text){
+  const lines = [], ignored = [];
+  let currentDate = '';
+  text.split('\n').forEach(raw => {
+    const original = raw.trim();
+    if(!original) return;
+    let s = original.normalize('NFKC')
+      .replace(/(上午|下午)?\s*\b\d{1,2}:\d{2}(:\d{2})?\b/g, ' '); // 去掉訊息時間
+    let date = '';
+    const dm = s.match(/(?:\b(20\d{2})[\/.\-年])?(?<![\d.,$])(1[0-2]|0?[1-9])(?:\/|月)(3[01]|[12]\d|0?[1-9])(?!\d)日?/);
+    if(dm){
+      date = reconDate_(Number(dm[1]) || 0, +dm[2], +dm[3]);
+      if(date) s = s.replace(dm[0], ' ');
+    }
+    s = s.replace(/[(（]\s*(週|星期)?[一二三四五六日]\s*[)）]/g, ' ').replace(/(星期|週)[一二三四五六日]/g, ' ').trim();
+    if(date && !s){ currentDate = date; return; }
+    if(/合計|總計|小計|總共|餘額|累計|預算|結算/.test(s)){ ignored.push(original); return; }
+    const nums = [...s.matchAll(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)];
+    // 優先取有 $ 或「元」的數字，否則取最後一個
+    const hit = nums.find(n => /\$\s*$/.test(s.slice(0, n.index)) || /^\s*元/.test(s.slice(n.index + n[0].length))) || nums[nums.length - 1];
+    const amount = hit ? Number(hit[0].replace(/,/g, '')) : 0;
+    if(!amount){ ignored.push(original); return; }
+    const name = (s.slice(0, hit.index) + ' ' + s.slice(hit.index + hit[0].length))
+      .replace(/[$元]/g, ' ').replace(/\s+/g, ' ').trim();
+    lines.push({ date: date || currentDate, amount, name, original });
+  });
+  return { lines, ignored };
+}
+function reconSimilar_(name, t){
+  const clean = v => String(v || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const a = clean(name), b = clean([t.note, t.subcategory, t.category].join(''));
+  if(!a || !b) return 0;
+  const chars = [...new Set(a)];
+  return chars.filter(c => b.includes(c)).length / chars.length;
+}
+function reconDayDiff_(line, t){
+  return line.date ? Math.abs(Date.parse(line.date) - Date.parse(t.date)) / 86400000 : 0;
+}
+// 分數高的先配對，每一行、每一筆帳都只會用一次
+function reconPair_(lines, items, scoreFn){
+  const cands = [];
+  lines.forEach(line => items.forEach(t => {
+    const score = scoreFn(line, t);
+    if(score !== null) cands.push({ line, t, score });
+  }));
+  cands.sort((a,b) => b.score - a.score);
+  const usedL = new Set(), usedT = new Set();
+  return cands.filter(c => {
+    if(usedL.has(c.line) || usedT.has(c.t)) return false;
+    usedL.add(c.line); usedT.add(c.t);
+    return true;
+  });
+}
+function reconcile_(lines){
+  let restL = lines.slice(), restT = ledgerAllItems_();
+  const take = pairs => {
+    restL = restL.filter(l => !pairs.some(p => p.line === l));
+    restT = restT.filter(t => !pairs.some(p => p.t === t));
+    return pairs;
+  };
+  const same = (a, b) => Math.abs(a - b) < 0.01;
+  const matched = take(reconPair_(restL, restT, (l, t) => {
+    const full = same(l.amount, Number(t.amount));
+    const share = !full && same(l.amount, ledgerOwed(t));
+    const diff = reconDayDiff_(l, t);
+    if((!full && !share) || diff > RECON_DAY_RANGE) return null;
+    return (full ? 100 : 80) - diff * 5 + reconSimilar_(l.name, t) * 20;
+  }));
+  const different = take(reconPair_(restL, restT, (l, t) => {
+    const diff = reconDayDiff_(l, t), sim = reconSimilar_(l.name, t);
+    if(diff > RECON_DAY_RANGE || sim < 0.5) return null;
+    return sim * 100 - diff * 5;
+  }));
+  // LINE 有、共同帳本沒有：看看是不是記成個人支出、忘了勾共同帳本
+  const personal = state.transactions.filter(t => t.type === 'expense' && (!t.splitMode || t.splitMode === 'personal'));
+  const forgot = reconPair_(restL, personal, (l, t) => {
+    const diff = reconDayDiff_(l, t);
+    if(!l.date || !same(l.amount, Number(t.amount)) || diff > RECON_DAY_RANGE) return null;
+    return 100 - diff * 5 + reconSimilar_(l.name, t) * 20;
+  });
+  restL = restL.filter(l => !forgot.some(p => p.line === l));
+  // 共同帳本有、LINE 沒有：只看貼上內容涵蓋的日期區間
+  const dates = lines.map(l => l.date).filter(Boolean).sort();
+  const from = dates[0], to = dates[dates.length - 1];
+  const onlyMine = restT.filter(t => from
+    ? t.date >= from && t.date <= to
+    : String(t.settled) !== 'true');
+  return { matched, different, forgot, onlyLine: restL, onlyMine, from, to };
+}
+function runRecon_(){
+  const box = $('#reconResult');
+  const { lines, ignored } = parseReconText_($('#reconText').value);
+  if(!lines.length){
+    box.innerHTML = `<div class="empty">沒有讀到任何金額，請確認每一行都有品項和金額。</div>`;
+    return;
+  }
+  const r = reconcile_(lines);
+  const lineHtml = l => `LINE：${l.date || '（沒日期）'} ${escapeHtml(l.name || '（沒品名）')} <b>$${fmt(l.amount)}</b>`;
+  const txHtml = t => `帳本：${t.date} ${escapeHtml(ledgerItemName_(t))}${t.note ? '・' + escapeHtml(t.note) : ''} <b>$${fmt(t.amount)}</b>${String(t.settled) === 'true' ? '（已結算）' : ''}`;
+  const editBtn = t => ` <button type="button" class="small" onclick="editLedgerItem('${t.id}')">編輯</button>`;
+  const group = (title, rows) => rows.length ? `<div class="recon-group"><h3>${title}（${rows.length}）</h3>${rows.map(x => `<div class="recon-row">${x}</div>`).join('')}</div>` : '';
+  const problems = r.different.length + r.forgot.length + r.onlyLine.length + r.onlyMine.length;
+  box.innerHTML =
+    `<div class="recon-group"><b>${problems ? `有 ${problems} 筆需要看一下` : '全部對得上'}</b>（讀到 ${lines.length} 筆，對上 ${r.matched.length} 筆）${r.from ? `<br>比對區間：${r.from} ～ ${r.to}` : '<br>貼上的內容沒有日期，只能用金額比對，「帳本有、LINE 沒有」只列未結算的項目。'}</div>`
+    + group('金額不一樣', r.different.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}<br>差 <b>$${fmt(Math.abs(p.line.amount - Number(p.t.amount)))}</b>${editBtn(p.t)}`))
+    + group('可能忘了勾共同帳本', r.forgot.map(p => `${lineHtml(p.line)}<br>${txHtml(p.t)}（目前是個人支出）${editBtn(p.t)}`))
+    + group('LINE 有、帳本沒有', r.onlyLine.map(lineHtml))
+    + group('帳本有、LINE 沒有', r.onlyMine.map(t => txHtml(t) + editBtn(t)))
+    + (r.matched.length ? `<details class="recon-group"><summary>已對上（${r.matched.length}）</summary>${r.matched.map(p => `<div class="recon-row">${lineHtml(p.line)}<br>${txHtml(p.t)}${Math.abs(p.line.amount - Number(p.t.amount)) < 0.01 ? '' : '（LINE 記的是分攤金額）'}</div>`).join('')}</details>` : '')
+    + group('沒有讀進來的行（請自己確認）', ignored.map(escapeHtml));
+}
+$('#ledgerSearch').addEventListener('input', renderLedgerList_);
+$('#ledgerShowSettled').addEventListener('change', renderLedgerList_);
+$('#reconRunBtn').addEventListener('click', async () => {
+  await ensureFullTransactionsLoaded();
+  reconActive = true;
+  runRecon_();
+});
+$('#reconClearBtn').addEventListener('click', () => {
+  reconActive = false;
+  $('#reconText').value = '';
+  $('#reconResult').innerHTML = '';
+});
+
 // 修改「結算」紀錄的轉帳帳戶（結算時選錯帳戶用）。
 // 一次結算多筆項目只會產生一筆結算紀錄，所以只要改這一筆；
 // 後端 updateTransactionTx_ 會先還原舊帳戶餘額、再套用新帳戶餘額，不用手動調整。
