@@ -1442,6 +1442,7 @@
         </label>
         <button id="cfgSave" class="primary">儲存密碼並連線</button>
         <div class="status" id="cfgStatus"></div>
+        <button type="button" id="reloadAllBtn">重新下載全部資料</button>
       </div>
 
       <h2 style="font-size:15px; margin-top:22px;">開啟行為</h2>
@@ -2561,6 +2562,17 @@ $('#recBtn').addEventListener('click', () => {
 });
 $('#tileBody').addEventListener('input', e => {
   if(e.target.id === 'recAmt') $('#recResult').innerHTML = recResultHtml_(Number(e.target.value));
+});
+
+$('#reloadAllBtn').addEventListener('click', async () => {
+  try{
+    await runBusy(async () => {
+      await loadFullTransactions_(true);
+      await loadAll(); // 類別、模板、待付款一起更新
+    }, '重新下載中…');
+    renderAll();
+    alert('已重新下載試算表的資料。');
+  }catch(err){ alert('重新下載失敗：' + err.message); }
 });
 
 // ---------- 彈跳視窗（帳戶／支出排行／依類別共用） ----------
