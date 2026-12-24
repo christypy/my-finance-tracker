@@ -2479,8 +2479,16 @@ function renderDashboard(){
       <button type="button" class="tile-name" aria-label="${escapeHtml(a.name)} 帳戶設定">${escapeHtml(a.name)}</button>
       <input type="text" inputmode="decimal" autocomplete="off" data-bal="${a.id}" aria-label="${escapeHtml(a.name)} 餘額" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : fmt(balValue_(a)))}">
       <small>${escapeHtml(a.type)}</small>
+      <small>${balDateText_(a)}</small>
       ${balDeltaHtml_(a, shown(a))}
     </div>`).join('') + `<div class="tile-sums">${balSums_()}</div>`;
+}
+function balDateText_(a){
+  const at = a.balanceAt || a.updatedAt;
+  const d = at ? new Date(at) : null;
+  if(!d || isNaN(d)) return '尚未更新';
+  const year = d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/';
+  return `${year}${d.getMonth() + 1}/${d.getDate()} 更新`;
 }
 function balSums_(){
   const value = a => { const v = balDraft.has(a.id) ? balParse_(balDraft.get(a.id)) : NaN; return isFinite(v) ? v : balValue_(a); };
@@ -2563,7 +2571,8 @@ $('#balSaveBtn').addEventListener('click', () => {
   const bad = [...balDraft].find(([, v]) => !isFinite(balParse_(v)));
   if(bad){ const a = state.accounts.find(x => x.id === bad[0]); alert(`「${a ? a.name : ''}」的金額空白或格式不對。`); return; }
   const now = new Date().toISOString();
-  const items = state.accounts.map(a => ({ id: a.id, balance: balDraft.has(a.id) ? balParse_(balDraft.get(a.id)) : balValue_(a) }));
+  const targets = balDraft.size ? state.accounts.filter(a => balDraft.has(a.id)) : balDueAccounts_();
+  const items = targets.map(a => ({ id: a.id, balance: balDraft.has(a.id) ? balParse_(balDraft.get(a.id)) : balValue_(a) }));
   items.forEach(it => {
     const a = state.accounts.find(x => x.id === it.id);
     upsertLocal('accounts', balWithHistory_(a, it.balance, now));
