@@ -1,4 +1,4 @@
-const BACKEND_VERSION_ = '2026-12-24-balances';
+const BACKEND_VERSION_ = '2026-12-24-dashboard';
 
 const ADVANCE_CATEGORY_NAME_ = '代墊';
 

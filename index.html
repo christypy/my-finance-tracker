@@ -823,13 +823,18 @@
   #trAccountWrap, #trTransferToWrap, #tplAccountWrap, #tplTransferToWrap, #ledgerSettleAccountWrap, #payAccountWrap,
   .type-toggle button.transfer, #trQuickInterestBtn, #accFavFilterBar, #accBulkBar, .acc-select-cb, .acc-col-right,
   #accFavoriteRow{ display:none !important; }
-  .acc-card-cols{ display:block; }
-  .bal-box{ background:var(--card); border:1px solid var(--paper-line); border-radius:var(--radius); padding:14px; margin-bottom:18px; }
-  .bal-box h2{ font-size:16px; margin:0 0 2px; }
-  .bal-row{ display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:12px; padding:6px 0; margin:0; border-top:1px solid var(--paper-line); }
-  .bal-row input{ width:140px; flex:none; text-align:right; margin:0; }
-  .bal-status{ font-size:12.5px; color:var(--ink-soft); margin:0 0 8px; }
+  .secret-input{ -webkit-text-security:disc; }
+  .bal-status{ font-size:13px; color:var(--ink-soft); margin:0 2px 10px; }
   .bal-status.due{ color:var(--red); font-weight:700; }
+  .bal-group{ background:var(--card); border:1px solid var(--paper-line); border-radius:var(--radius); padding:4px 12px; margin-bottom:12px; }
+  .bal-group-head{ display:flex; justify-content:space-between; padding:9px 0; font-size:13px; color:var(--ink-soft); font-weight:700; }
+  .bal-row{ display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--paper-line); }
+  .bal-name{ flex:1; min-width:0; text-align:left; background:none; border:none; border-radius:0; padding:4px 0; min-height:44px; font-size:15px; color:var(--ink); overflow-wrap:anywhere; box-shadow:none; }
+  .bal-name small{ display:block; font-size:11.5px; color:var(--ink-soft); font-weight:400; }
+  .bal-row input{ width:136px; flex:none; text-align:right; margin:0; font-size:17px; font-family:'Roboto Slab', serif; }
+  .bal-row input.changed{ border-color:var(--gold); background:var(--gold-soft); }
+  .bal-savebar{ position:sticky; bottom:calc(var(--nav-h) + 8px); z-index:20; display:flex; gap:8px; padding:10px; margin-bottom:12px; background:var(--card); border:1px solid var(--paper-line); border-radius:var(--radius); box-shadow:0 8px 24px rgba(58,43,18,.18); }
+  .bal-savebar .primary{ flex:1; }
 </style>
 </head>
 <body>
@@ -849,21 +854,18 @@
         <div class="sub">
           <div>資產<b id="netHeroAssets">$0</b></div>
           <div>未繳負債<b id="netHeroDebt">$0</b></div>
-          <div>預估下期利息<b id="netHeroInterest">$0</b></div>
+          <div id="netHeroInterestWrap">預估下期利息<b id="netHeroInterest">$0</b></div>
         </div>
       </div>
-      <div class="summary-grid" id="summaryGrid"></div>
-
-      <div class="bal-box" id="balBox">
-        <h2>本月餘額</h2>
-        <p class="bal-status" id="balStatus"></p>
-        <div id="balRows"></div>
-        <div class="form-actions" style="margin-top:10px;"><button type="button" class="primary" id="balSaveBtn">儲存本月餘額</button></div>
+      <p class="bal-status" id="balStatus"></p>
+      <div id="balRows"></div>
+      <div class="bal-savebar" id="balBar" style="display:none;">
+        <button type="button" id="balResetBtn">還原</button>
+        <button type="button" class="primary" id="balSaveBtn">儲存本月餘額</button>
       </div>
 
-      <h2 style="font-size:15px;">帳戶管理</h2>
       <details class="entry-wrap" id="accountDetails">
-        <summary><span class="plus">＋</span>新增 / 編輯帳戶</summary>
+        <summary><span class="plus">＋</span><span id="accFormTitle">新增帳戶</span></summary>
         <form class="entry" id="accountForm">
           <input type="hidden" id="accId">
           <label>名稱
@@ -909,29 +911,11 @@
           </div>
           <div class="form-actions">
             <button type="submit" class="primary">儲存帳戶</button>
-            <button type="button" id="accCancel">清空表單</button>
+            <button type="button" id="accCancel">取消</button>
+            <button type="button" class="danger" id="accDeleteBtn" style="display:none;">刪除帳戶</button>
           </div>
         </form>
       </details>
-
-      <div class="dash-list-head">
-        <h2 id="dashboardAccountsTitle">帳戶一覽</h2>
-        <button type="button" class="dash-list-reset" id="dashboardFilterReset" style="display:none;">顯示全部</button>
-      </div>
-      <div class="acc-fav-filter" id="accFavFilterBar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-        <button type="button" class="small" data-fav="all">全部帳戶</button>
-        <button type="button" class="small" data-fav="favorite">常用帳戶</button>
-        <button type="button" class="small" data-fav="unfavorite">不常用帳戶</button>
-      </div>
-      <div class="acc-bulk-bar" id="accBulkBar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-        <label style="display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--ink-soft);cursor:pointer;">
-          <input type="checkbox" id="accSelectAll"> 全選
-        </label>
-        <button type="button" class="small" id="accBulkFavorite">移入常用</button>
-        <button type="button" class="small" id="accBulkUnfavorite">移出常用</button>
-        <span id="accBulkCount" style="font-size:12px;color:var(--ink-soft);"></span>
-      </div>
-      <div class="item-list" id="dashboardAccountsList"></div>
     </div>
 
     <!-- 專案（爸媽給的專款） -->
@@ -1423,7 +1407,7 @@
       <p class="hint">Apps Script 網址已固定，只需要輸入密碼（SECRET_TOKEN）一次。密碼只存在這台裝置的瀏覽器裡，輸入過就會一直記住，不會被自動清除；只有你自己在這裡改成新密碼才會更換。</p>
       <div class="settings-block">
         <label>密碼 (SECRET_TOKEN)
-          <input type="password" id="cfgToken" autocomplete="current-password" placeholder="你在 Apps Script 指令碼屬性設定的值">
+          <input type="text" id="cfgToken" class="secret-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="你在 Apps Script 指令碼屬性設定的值">
         </label>
         <button id="cfgSave" class="primary">儲存密碼並連線</button>
         <div class="status" id="cfgStatus"></div>
@@ -1652,7 +1636,7 @@ try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persis
 // 目前開啟的網頁是不是最新版本、跟後端 Apps Script 版本是否一致。
 // 2026-09-15-2：移除獨立的「利息紀錄」分頁，整合進「記帳」——利息／股息現在
 // 就是一筆收入記帳（見 #trQuickInterestBtn），不再有專屬的 InterestRecords 表。
-const FRONTEND_VERSION = '2026-12-24-balances';
+const FRONTEND_VERSION = '2026-12-24-dashboard';
 $('#verFrontend').textContent = FRONTEND_VERSION;
 // 記住最近一次從後端拿到的版本號，用來跟前端版本比對，
 // 提醒「忘記在 Apps Script 部署新版本」這種最常見的連線失敗原因。
@@ -2408,261 +2392,114 @@ function estimateAccountNextInterest_(a){
   return balance * rate / 100 * periodFraction;
 }
 
-// 點擊「帳戶一覽」上方的類型卡片（銀行／現金／行動支付…）可以篩選下方清單只顯示該類型的帳戶，
-// 再點一次或按「顯示全部」可以取消篩選。
-let dashboardFilterType = null;
-// 「常用帳戶」顯示頁面：全部帳戶／只看常用／只看不常用，三選一，可以跟上面的類型篩選疊加使用
-// （例如「銀行」+「常用」＝只看常用的銀行帳戶）。
-let dashboardFavFilter = 'all';
-function visibleDashboardAccounts_(){
-  let list = dashboardFilterType ? state.accounts.filter(a => a.type === dashboardFilterType) : state.accounts;
-  if(dashboardFavFilter === 'favorite') list = list.filter(isAccountFavorite);
-  else if(dashboardFavFilter === 'unfavorite') list = list.filter(a => !isAccountFavorite(a));
-  return list;
+// ---------- 總覽：帳戶清單就是更新餘額的地方 ----------
+const balDraft = new Map(); // 還沒儲存的數字（只放和原本不一樣的），背景重畫時保留
+function balParse_(text){
+  const s = String(text).normalize('NFKC').replace(/[,\s$]/g, '');
+  return s === '' ? NaN : Number(s);
 }
-function updateFavFilterButtons_(){
-  $$('#accFavFilterBar button').forEach(b => {
-    b.classList.toggle('primary', b.dataset.fav === dashboardFavFilter);
-  });
-}
-$$('#accFavFilterBar button').forEach(b => {
-  b.addEventListener('click', () => {
-    dashboardFavFilter = b.dataset.fav;
-    renderAccountsList();
-  });
-});
-
-// ---------- 每月更新帳戶剩餘金額 ----------
-const balDraft = new Map(); // 打到一半的數字，背景重畫時保留
-function renderBalanceBox_(){
-  const accounts = sortAccountsForSelect(state.accounts);
-  $('#balBox').style.display = accounts.length ? '' : 'none';
+function balDueAccounts_(){
   const month = todayStr_().slice(0,7);
-  const due = accounts.filter(a => !a.updatedAt || localDateStr_(new Date(a.updatedAt)).slice(0,7) !== month);
-  const status = $('#balStatus');
-  status.textContent = due.length ? `這個月還有 ${due.length} 個帳戶沒更新` : '這個月都更新過了';
-  status.classList.toggle('due', due.length > 0);
-  if($('#balRows').contains(document.activeElement)) return;
-  $('#balRows').innerHTML = accounts.map(a => `<label class="bal-row"><span>${escapeHtml(a.name)}</span>
-    <input type="number" step="0.01" inputmode="decimal" data-bal="${a.id}" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : (Number(a.balance) || 0))}"></label>`).join('');
+  return state.accounts.filter(a => !a.updatedAt || localDateStr_(new Date(a.updatedAt)).slice(0,7) !== month);
 }
-$('#balRows').addEventListener('input', e => { if(e.target.dataset.bal) balDraft.set(e.target.dataset.bal, e.target.value); });
+function balValue_(a){ return Number(a.balance) || 0; }
+
+function renderDashboard(){
+  // 用畫面上打到一半的數字即時算合計
+  const shown = a => { const v = balDraft.has(a.id) ? balParse_(balDraft.get(a.id)) : NaN; return isFinite(v) ? v : balValue_(a); };
+  const totalAssets = state.accounts.reduce((s,a) => s + shown(a), 0);
+  const totalDebt = state.liabilities.filter(l => String(l.paid) !== 'true').reduce((s,l) => s + (Number(l.amount)||0), 0);
+  const interest = state.accounts.reduce((s,a) => s + estimateAccountNextInterest_(a), 0);
+  $('#netHeroValue').textContent = '$' + fmt(totalAssets - totalDebt);
+  $('#netHeroAssets').textContent = '$' + fmt(totalAssets);
+  $('#netHeroDebt').textContent = '$' + fmt(totalDebt);
+  $('#netHeroInterest').textContent = '$' + fmt(interest);
+  $('#netHeroInterestWrap').style.display = interest > 0 ? '' : 'none';
+  updateBalBar_();
+
+  const box = $('#balRows');
+  if(box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // 正在打字，不重畫
+  if(!state.accounts.length){ box.innerHTML = `<div class="empty">還沒有帳戶，按下面的「新增帳戶」。</div>`; return; }
+  const groups = {};
+  sortAccountsForSelect(state.accounts).forEach(a => (groups[a.type] = groups[a.type] || []).push(a));
+  box.innerHTML = sortAccountTypeEntries(Object.keys(groups)).map(type => `<div class="bal-group">
+    <div class="bal-group-head"><span>${escapeHtml(type)}</span><span data-sum="${escapeHtml(type)}">$${fmt(groups[type].reduce((s,a) => s + shown(a), 0))}</span></div>
+    ${groups[type].map(a => {
+      const est = estimateAccountNextInterest_(a);
+      const sub = [a.note ? escapeHtml(a.note) : '', a.interestRate ? `年利率 ${Number(a.interestRate)}%・下期約 $${fmt(est)}` : ''].filter(Boolean).join('　');
+      return `<div class="bal-row">
+        <button type="button" class="bal-name" data-edit="${a.id}" aria-label="編輯 ${escapeHtml(a.name)}">${escapeHtml(a.name)} ›${sub ? `<small>${sub}</small>` : ''}</button>
+        <input type="text" inputmode="decimal" autocomplete="off" data-bal="${a.id}" class="${balDraft.has(a.id) ? 'changed' : ''}" aria-label="${escapeHtml(a.name)} 餘額" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : fmt(balValue_(a)))}">
+      </div>`;
+    }).join('')}
+  </div>`).join('');
+}
+// 下方儲存列：有改數字就顯示「儲存」，沒改但本月還沒確認就顯示「確認本月餘額」
+function updateBalBar_(){
+  const due = balDueAccounts_().length;
+  const changed = balDraft.size;
+  const status = $('#balStatus');
+  status.textContent = !state.accounts.length ? '' : due ? `本月還沒更新。點金額直接改，改完按儲存。` : '本月餘額已更新。要修改就直接點金額。';
+  status.classList.toggle('due', due > 0);
+  $('#balBar').style.display = (state.accounts.length && (changed || due)) ? '' : 'none';
+  $('#balResetBtn').style.display = changed ? '' : 'none';
+  $('#balSaveBtn').textContent = changed ? `儲存（改了 ${changed} 個帳戶）` : '金額都沒變，確認本月餘額';
+}
+$('#balRows').addEventListener('focusin', e => {
+  const el = e.target;
+  if(!el.dataset.bal) return;
+  el.value = el.value.replace(/,/g, '');
+  setTimeout(() => el.select(), 0); // 點一下就整個選取，直接打新數字
+});
+$('#balRows').addEventListener('input', e => {
+  const el = e.target;
+  const a = state.accounts.find(x => x.id === el.dataset.bal);
+  if(!a) return;
+  if(balParse_(el.value) === balValue_(a)) balDraft.delete(a.id);
+  else balDraft.set(a.id, el.value);
+  el.classList.toggle('changed', balDraft.has(a.id));
+  renderDashboard();
+  const same = state.accounts.filter(x => x.type === a.type);
+  const sumEl = $$('#balRows [data-sum]').find(x => x.dataset.sum === a.type);
+  if(sumEl) sumEl.textContent = '$' + fmt(same.reduce((s,x) => { const v = balDraft.has(x.id) ? balParse_(balDraft.get(x.id)) : NaN; return s + (isFinite(v) ? v : balValue_(x)); }, 0));
+});
+$('#balRows').addEventListener('focusout', e => {
+  const el = e.target;
+  if(!el.dataset.bal) return;
+  const v = balParse_(el.value);
+  if(isFinite(v)) el.value = fmt(v);
+});
+// Enter 跳到下一個帳戶
+$('#balRows').addEventListener('keydown', e => {
+  if(e.key !== 'Enter' || !e.target.dataset.bal) return;
+  e.preventDefault();
+  const all = $$('#balRows input[data-bal]');
+  const next = all[all.indexOf(e.target) + 1];
+  if(next) next.focus(); else e.target.blur();
+});
+$('#balRows').addEventListener('click', e => {
+  const btn = e.target.closest('[data-edit]');
+  if(btn) editAccount(btn.dataset.edit);
+});
+$('#balResetBtn').addEventListener('click', () => { balDraft.clear(); renderDashboard(); });
 $('#balSaveBtn').addEventListener('click', () => {
-  const inputs = $$('#balRows input[data-bal]');
-  if(inputs.some(i => i.value.trim() === '' || !isFinite(Number(i.value)))){ alert('有帳戶金額空白或格式不對。'); return; }
+  const bad = [...balDraft].find(([, v]) => !isFinite(balParse_(v)));
+  if(bad){ const a = state.accounts.find(x => x.id === bad[0]); alert(`「${a ? a.name : ''}」的金額空白或格式不對。`); return; }
   const now = new Date().toISOString();
-  const items = [];
-  inputs.forEach(i => {
-    const a = state.accounts.find(x => x.id === i.dataset.bal);
-    if(!a) return;
-    items.push({ id: a.id, balance: Number(i.value) });
-    upsertLocal('accounts', Object.assign({}, a, { balance: Number(i.value), updatedAt: now }));
+  const items = state.accounts.map(a => ({ id: a.id, balance: balDraft.has(a.id) ? balParse_(balDraft.get(a.id)) : balValue_(a) }));
+  items.forEach(it => {
+    const a = state.accounts.find(x => x.id === it.id);
+    upsertLocal('accounts', Object.assign({}, a, { balance: it.balance, updatedAt: now }));
   });
   balDraft.clear();
-  document.activeElement.blur();
+  if(document.activeElement) document.activeElement.blur();
   // 畫面先更新，所有帳戶合成一次請求在背景送出（斷線會自動重試）
   renderAll();
   renderDashboard();
   enqueueOp_('setBalances', { items });
 });
-
-function renderDashboard(){
-  renderBalanceBox_();
-  const byType = {};
-  let totalAssets = 0;
-  state.accounts.forEach(a => {
-    const bal = Number(a.balance) || 0;
-    byType[a.type] = (byType[a.type] || 0) + bal;
-    totalAssets += bal;
-  });
-  const totalDebt = state.liabilities
-    .filter(l => String(l.paid) !== 'true')
-    .reduce((s,l) => s + (Number(l.amount)||0), 0);
-  const net = totalAssets - totalDebt;
-  // 加總所有有填年利率的帳戶，估算「下一期」全部帳戶合計會拿到的利息（單利、按月估算）
-  const totalEstInterest = state.accounts.reduce((s,a) => s + estimateAccountNextInterest_(a), 0);
-
-  $('#netHeroValue').textContent = '$' + fmt(net);
-  $('#netHeroAssets').textContent = '$' + fmt(totalAssets);
-  $('#netHeroDebt').textContent = '$' + fmt(totalDebt);
-  $('#netHeroInterest').textContent = '$' + fmt(totalEstInterest);
-
-  // 如果目前篩選的類型已經沒有任何帳戶了（例如帳戶被刪除或改了類型），自動取消篩選
-  if(dashboardFilterType && !byType.hasOwnProperty(dashboardFilterType)) dashboardFilterType = null;
-
-  const grid = $('#summaryGrid');
-  const orderedTypes = sortAccountTypeEntries(Object.keys(byType));
-  grid.innerHTML = orderedTypes.map(type => {
-    const val = byType[type];
-    const active = dashboardFilterType === type;
-    return `<div class="summary-card clickable${active ? ' active' : ''}" data-type="${escapeHtml(type)}">
-      <div class="label">${type}</div><div class="value">$${fmt(val)}</div>
-    </div>`;
-  }).join('');
-  $$('#summaryGrid .summary-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const t = card.dataset.type;
-      dashboardFilterType = (dashboardFilterType === t) ? null : t;
-      renderDashboard();
-    });
-  });
-
-  renderAccountsList();
-}
-$('#dashboardFilterReset').addEventListener('click', () => {
-  dashboardFilterType = null;
-  renderDashboard();
-});
-
-// 帳戶一覽右欄：這個帳戶「本月」有用到的記帳（含轉帳的轉出／轉入、結算），
-// 讓人不用切到「記帳」分頁篩選就能看到這個帳戶最近花在哪裡。
-function currentMonthStr_(){
-  const d = new Date();
-  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}`;
-}
-function accountMonthTransactions_(accountId){
-  const monthStr = currentMonthStr_();
-  return state.transactions
-    .filter(t => t.date && t.date.slice(0,7) === monthStr && (t.accountId === accountId || t.toAccountId === accountId))
-    .sort((a,b) => (b.date || '').localeCompare(a.date || ''));
-}
-function renderAccMonthTxHtml_(a){
-  const txs = accountMonthTransactions_(a.id);
-  if(!txs.length) return `<div class="acc-month-tx-empty">本月還沒有用這個帳戶記帳。</div>`;
-  return `<div class="acc-month-tx-list">${txs.map(t => {
-    // 一般收支：accountId 就是這個帳戶。轉帳／結算會同時牽涉轉出（accountId）
-    // 跟轉入（toAccountId）兩個帳戶，用哪個欄位等於這張卡片的帳戶來判斷方向。
-    const isOut = t.type === 'expense' || (t.type === 'project' && t.payer === 'out') || ((t.type === 'transfer' || t.type === 'settlement') && t.accountId === a.id);
-    const sign = isOut ? '-' : '+';
-    const typeLabel = t.type === 'transfer' ? '轉帳' : t.type === 'settlement' ? '結算' : t.type === 'project' ? '專案' : '';
-    const label = t.note || t.category || typeLabel || '記帳';
-    return `<div class="acc-month-tx">
-      <div class="acc-month-tx-main">
-        <div class="acc-month-tx-cat">${label}${typeLabel && label !== typeLabel ? `（${typeLabel}）` : ''}</div>
-        <div class="acc-month-tx-date">${t.date}</div>
-      </div>
-      <div class="acc-month-tx-amt" style="color:${isOut ? 'var(--red)' : 'var(--green)'}">${sign}$${fmt(t.amount)}</div>
-    </div>`;
-  }).join('')}</div>`;
-}
-// 總覽頁的「帳戶一覽」：含新增/編輯/刪除操作，並支援依類型／常用狀態篩選
-function renderAccountsList(){
-  const list = $('#dashboardAccountsList');
-  const titleEl = $('#dashboardAccountsTitle');
-  const resetBtn = $('#dashboardFilterReset');
-  const accountsToShow = visibleDashboardAccounts_();
-  updateFavFilterButtons_();
-
-  const titleParts = [];
-  if(dashboardFilterType) titleParts.push(dashboardFilterType);
-  if(dashboardFavFilter === 'favorite') titleParts.push('常用');
-  else if(dashboardFavFilter === 'unfavorite') titleParts.push('不常用');
-  titleEl.textContent = titleParts.length ? `帳戶一覽 · ${titleParts.join(' · ')}` : '帳戶一覽';
-  resetBtn.style.display = dashboardFilterType ? '' : 'none';
-
-  if(!state.accounts.length){
-    list.innerHTML = `<div class="empty">尚無帳戶，請在上方「新增 / 編輯帳戶」新增。</div>`;
-  } else if(!accountsToShow.length){
-    list.innerHTML = `<div class="empty">${dashboardFavFilter === 'favorite' ? '目前沒有常用帳戶。' : dashboardFavFilter === 'unfavorite' ? '目前沒有不常用的帳戶。' : '這個類型尚無帳戶。'}</div>`;
-  } else {
-    const sortedAccounts = [...accountsToShow].sort((a,b) => (Number(b.balance)||0) - (Number(a.balance)||0));
-    list.innerHTML = sortedAccounts.map(a => {
-      const rate = a.interestRate ? Number(a.interestRate) : 0;
-      const cap = a.interestCap ? Number(a.interestCap) : 0;
-      const normalRate = a.normalRate ? Number(a.normalRate) : 0;
-      const overCap = cap > 0 && (Number(a.balance)||0) > cap;
-      const est = rate ? estimateAccountNextInterest_(a) : null;
-      const freqLabel = accountInterestFreqLabel_(a);
-      const favorite = isAccountFavorite(a);
-      const checked = selectedAccountIds.has(a.id);
-      return `<div class="item-card">
-        <div class="acc-card-cols">
-          <div class="acc-col-left">
-            <div class="item-top">
-              <div style="display:flex; gap:8px; align-items:flex-start;">
-                <input type="checkbox" class="acc-select-cb" data-id="${a.id}" ${checked ? 'checked' : ''} style="margin-top:4px;">
-                <div>
-                  <div class="item-name">${a.name}</div>
-                  <span class="badge">${a.type}</span>
-                  ${favorite ? '' : '<span class="badge">不常用</span>'}
-                  ${a.note ? `<div class="item-note">${a.note}</div>` : ''}
-                </div>
-              </div>
-              <div>
-                <div class="item-value">$${fmt(a.balance)}</div>
-              </div>
-            </div>
-            ${rate ? `<div class="item-meta">
-              <span>年利率 <b>${rate}%</b>${cap ? `（上限 $${fmt(cap)}）` : ''}</span>
-              <span>撥息週期 <b>${freqLabel}</b></span>
-              ${overCap ? `<span>超額部分利率 <b>${normalRate}%</b></span>` : ''}
-              <span>估算下期利息 <b>$${fmt(est)}</b></span>
-            </div>` : ''}
-            <div class="item-actions">
-              <button class="small" onclick="toggleAccountFavorite('${a.id}')">${favorite ? '移出常用' : '加入常用'}</button>
-              <button class="small" onclick="editAccount('${a.id}')">編輯</button>
-              <button class="small danger" onclick="deleteAccount('${a.id}')">刪除</button>
-            </div>
-          </div>
-          <div class="acc-col-right">
-            <div class="acc-col-right-title">本月使用這個帳戶的記帳</div>
-            ${renderAccMonthTxHtml_(a)}
-          </div>
-        </div>
-      </div>`;
-    }).join('');
-    $$('#dashboardAccountsList .acc-select-cb').forEach(cb => {
-      cb.addEventListener('change', () => {
-        const id = cb.dataset.id;
-        if(cb.checked) selectedAccountIds.add(id); else selectedAccountIds.delete(id);
-        updateAccBulkBar(accountsToShow);
-      });
-    });
-  }
-  updateAccBulkBar(accountsToShow);
-}
-
-// ---------- 帳戶一覽：勾選多筆後一次「移入常用／移出常用」 ----------
-// 用 Set 記住目前勾選了哪些帳戶 id，切換篩選類型或重新整理清單後仍保留勾選狀態，
-// 直到使用者執行完批次動作或手動取消勾選。
-let selectedAccountIds = new Set();
-function updateAccBulkBar(accountsToShow){
-  const countEl = $('#accBulkCount');
-  if(countEl) countEl.textContent = selectedAccountIds.size ? `已勾選 ${selectedAccountIds.size} 個帳戶` : '尚未勾選帳戶';
-  const selectAllCb = $('#accSelectAll');
-  if(selectAllCb){
-    const shownIds = accountsToShow.map(a => a.id);
-    selectAllCb.checked = shownIds.length > 0 && shownIds.every(id => selectedAccountIds.has(id));
-  }
-}
-$('#accSelectAll').addEventListener('change', () => {
-  const accountsToShow = visibleDashboardAccounts_();
-  if($('#accSelectAll').checked) accountsToShow.forEach(a => selectedAccountIds.add(a.id));
-  else accountsToShow.forEach(a => selectedAccountIds.delete(a.id));
-  renderAccountsList();
-});
-// 批次把勾選的帳戶都設成「常用」或「不常用」，只有真的需要改變狀態的帳戶才會呼叫 API，
-// 已經是目標狀態的帳戶會直接略過，減少不必要的請求。
-async function bulkSetAccountFavorite_(favorite){
-  const ids = [...selectedAccountIds].filter(id => state.accounts.some(a => a.id === id));
-  if(!ids.length){ alert('請先在下方帳戶清單勾選要調整的帳戶。'); return; }
-  const targets = ids.map(id => state.accounts.find(a => a.id === id)).filter(a => isAccountFavorite(a) !== favorite);
-  if(!targets.length){ alert(`勾選的帳戶已經都是「${favorite ? '常用' : '不常用'}」了。`); return; }
-  if(!confirm(`確定將勾選的 ${targets.length} 個帳戶${favorite ? '移入常用' : '移出常用'}嗎？`)) return;
-  try{
-    await runBusy(async () => {
-      for(const a of targets){
-        const saved = await apiPost('update','accounts',{ ...a, favorite });
-        upsertLocal('accounts', saved);
-      }
-      renderAll();
-    }, '更新中…');
-    selectedAccountIds.clear();
-    renderAccountsList();
-  }catch(err){ alert('更新失敗：' + err.message); }
-}
-$('#accBulkFavorite').addEventListener('click', () => bulkSetAccountFavorite_(true));
-$('#accBulkUnfavorite').addEventListener('click', () => bulkSetAccountFavorite_(false));
+// 舊的呼叫點沿用
+function renderAccountsList(){ renderDashboard(); }
 
 // 各表單的帳戶下拉選單（記帳、轉帳、利息、模板共用）
 // 記帳/模板/共同帳本結算的帳戶選單，預設只列出打勾「常用」的帳戶（favoriteAccounts）；
@@ -4983,18 +4820,22 @@ $('#accountForm').addEventListener('submit', async e => {
       if(data.id) saved = await apiPost('update','accounts',data);
       else { delete data.id; saved = await apiPost('add','accounts',data); }
       upsertLocal('accounts', saved);
+      balDraft.delete(saved.id);
       resetAccountForm();
       $('#accountDetails').open = false;
       renderAll();
     }, '儲存中…');
   }catch(err){ alert('儲存失敗：' + err.message); }
 });
-$('#accCancel').addEventListener('click', resetAccountForm);
+$('#accCancel').addEventListener('click', () => { resetAccountForm(); $('#accountDetails').open = false; });
+$('#accDeleteBtn').addEventListener('click', () => deleteAccount($('#accId').value));
 function resetAccountForm(){
   $('#accId').value=''; $('#accName').value=''; $('#accType').value='現金';
   $('#accBalance').value=''; $('#accRate').value=''; $('#accCap').value=''; $('#accNormalRate').value=''; $('#accInterestFreq').value='1'; $('#accNote').value='';
   $('#accFavorite').checked = true;
   syncAccBankFieldsVisibility();
+  $('#accFormTitle').textContent = '新增帳戶';
+  $('#accDeleteBtn').style.display = 'none';
 }
 window.editAccount = id => {
   const a = state.accounts.find(x => x.id === id);
@@ -5006,6 +4847,8 @@ window.editAccount = id => {
   $('#accNote').value=a.note || '';
   $('#accFavorite').checked = isAccountFavorite(a);
   syncAccBankFieldsVisibility();
+  $('#accFormTitle').textContent = `編輯帳戶：${a.name}`;
+  $('#accDeleteBtn').style.display = '';
   $('#accountDetails').open = true;
   $('#accountDetails').scrollIntoView({behavior:'smooth', block:'start'});
 };
@@ -5015,6 +4858,9 @@ window.deleteAccount = async id => {
     await runBusy(async () => {
       await apiPost('delete','accounts',{id});
       removeLocal('accounts', id);
+      balDraft.delete(id);
+      resetAccountForm();
+      $('#accountDetails').open = false;
       renderAll();
     }, '刪除中…');
   }catch(err){ alert('刪除失敗：' + err.message); }
@@ -6661,17 +6507,18 @@ $('#csvCancelBtn').addEventListener('click', () => {
 });
 
 // ---------- Settings ----------
-$('#cfgToken').value = cfg.token;
+if(cfg.token) $('#cfgToken').placeholder = '已儲存（要換密碼才需要輸入）';
 $('#cfgSave').addEventListener('click', () => {
   const t = $('#cfgToken').value.trim();
   if(!t){
     // 留空不會蓋掉已儲存的密碼
     $('#cfgStatus').textContent = cfg.token ? '密碼欄位是空的，已保留原本儲存的密碼。' : '請先輸入密碼。';
     $('#cfgStatus').className = 'status err';
-    $('#cfgToken').value = cfg.token;
     return;
   }
   cfg.token = t;
+  $('#cfgToken').value = '';
+  $('#cfgToken').placeholder = '已儲存（要換密碼才需要輸入）';
   try{ localStorage.setItem(CFG_TOKEN_KEY, t); }catch(_){
     alert('這個瀏覽器無法儲存密碼（可能開啟了無痕模式），下次開啟需要重新輸入。');
   }
