@@ -819,6 +819,17 @@
   .tr-date-chips button{ flex:1; min-height:28px; padding:3px 6px; font-size:12px; }
   .tr-preview{ grid-column:1/-1; font-size:12.5px; line-height:1.75; background:var(--gold-soft); border:1px solid #ecd8a8; color:#7a4d0e; border-radius:var(--radius-sm); padding:9px 12px; }
   .tr-preview b{ font-family:'Roboto Slab', serif; }
+  /* ---- 簡化版：記帳不選帳戶、不做轉帳，餘額每月手動更新 ---- */
+  #trAccountWrap, #trTransferToWrap, #tplAccountWrap, #tplTransferToWrap, #ledgerSettleAccountWrap, #payAccountWrap,
+  .type-toggle button.transfer, #trQuickInterestBtn, #accFavFilterBar, #accBulkBar, .acc-select-cb, .acc-col-right,
+  #accFavoriteRow{ display:none !important; }
+  .acc-card-cols{ display:block; }
+  .bal-box{ background:var(--card); border:1px solid var(--paper-line); border-radius:var(--radius); padding:14px; margin-bottom:18px; }
+  .bal-box h2{ font-size:16px; margin:0 0 2px; }
+  .bal-row{ display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:12px; padding:6px 0; margin:0; border-top:1px solid var(--paper-line); }
+  .bal-row input{ width:140px; flex:none; text-align:right; margin:0; }
+  .bal-status{ font-size:12.5px; color:var(--ink-soft); margin:0 0 8px; }
+  .bal-status.due{ color:var(--red); font-weight:700; }
 </style>
 </head>
 <body>
@@ -843,8 +854,14 @@
       </div>
       <div class="summary-grid" id="summaryGrid"></div>
 
+      <div class="bal-box" id="balBox">
+        <h2>本月餘額</h2>
+        <p class="bal-status" id="balStatus"></p>
+        <div id="balRows"></div>
+        <div class="form-actions" style="margin-top:10px;"><button type="button" class="primary" id="balSaveBtn">儲存本月餘額</button></div>
+      </div>
+
       <h2 style="font-size:15px;">帳戶管理</h2>
-      <p class="hint">包含現金、銀行、行動支付、悠遊卡、投資。只有「銀行」類型的帳戶需要填年利率等利息相關欄位，用來估算利息；撥息週期可選每月／每季／每半年／每年（不是所有帳戶都是每月撥息）。如果帳戶是「優惠利率有上限金額，超過部分改用一般利率」的類型，可以填「優惠利率上限金額」與「超過上限部分年利率」，估算時會自動分兩段計算（實際入帳請到「記帳」頁點選「記一筆利息／股息」）。</p>
       <details class="entry-wrap" id="accountDetails">
         <summary><span class="plus">＋</span>新增 / 編輯帳戶</summary>
         <form class="entry" id="accountForm">
@@ -886,7 +903,7 @@
           <label class="full">備註
             <input type="text" id="accNote" placeholder="選填">
           </label>
-          <div class="full checkbox-row">
+          <div class="full checkbox-row" id="accFavoriteRow">
             <input type="checkbox" id="accFavorite" checked>
             <label for="accFavorite" style="margin:0;">常用支付工具（記帳/模板/共同帳本結算的帳戶選單預設只會顯示打勾的帳戶，沒打勾的就不用每次都滑過去）</label>
           </div>
@@ -920,7 +937,7 @@
     <!-- 專案（爸媽給的專款） -->
     <div class="view" id="view-projects">
       <h2>專案</h2>
-      <p class="hint">爸爸或媽媽給一筆錢要辦一件事，就開一個專案：只記「花了多少、誰先付」，進行中完全不會動到你的帳戶和記帳統計。花完後按「結案」，系統算出剩餘多少，再決定要轉進自己零用金、放進跟妹妹共用的錢包，或超支要自己補貼，結案時才一次整合進記帳；整合錯了可以「取消結案」完整還原。</p>
+      <p class="hint">爸爸或媽媽給一筆錢要辦一件事，就開一個專案：只記「花了多少、誰先付」，進行中完全不會動到記帳統計。花完後按「結案」，系統算出剩餘多少，再決定要轉進自己零用金、放進跟妹妹共用的錢包，或超支要自己補貼，結案時才一次整合進記帳；整合錯了可以「取消結案」完整還原。</p>
       <div class="form-actions" style="margin-bottom:12px;">
         <button type="button" class="primary" id="projAddBtn">＋ 新增專案</button>
         <button type="button" id="projToggleClosed">顯示已結案</button>
@@ -970,10 +987,10 @@
       <div class="segmented" id="trSubNav">
         <button type="button" class="active" data-sub="records">記帳</button>
         <button type="button" data-sub="ledger">共同帳本</button>
-        <button type="button" data-sub="templates">模板管理</button>
-        <button type="button" data-sub="stats">統計分析</button>
+        <button type="button" data-sub="stats">統計</button>
+        <button type="button" data-sub="templates">模板</button>
+        <button type="button" data-sub="categories">類別</button>
         <button type="button" data-sub="import">匯入CSV</button>
-        <button type="button" data-sub="categories">類別設定</button>
       </div>
 
       <!-- 記帳：紀錄（含新增/編輯記帳與轉帳） -->
@@ -1012,10 +1029,36 @@
               </div>
               <div class="tpl-chip-row" id="trTemplateChips"></div>
             </div>
+            <div class="amount-hero">
+              <div class="amount-label">金額</div>
+              <div class="amount-input-row">
+                <span>$</span>
+                <input type="text" id="trAmount" inputmode="decimal" autocomplete="off" placeholder="0" required>
+                <button type="button" id="trAmountClear" aria-label="清除金額">清除</button>
+              </div>
+              <div class="amount-calc-result" id="trCalcResult" aria-live="polite" style="display:none;"></div>
+              <div class="amount-calc-keys" id="trCalcKeys">
+                <button type="button" data-k="+" aria-label="加">+</button>
+                <button type="button" data-k="-" aria-label="減">−</button>
+                <button type="button" data-k="*" aria-label="乘">×</button>
+                <button type="button" data-k="/" aria-label="除">÷</button>
+                <button type="button" data-k="(">(</button>
+                <button type="button" data-k=")">)</button>
+                <button type="button" data-k="back" aria-label="刪除一個字">⌫</button>
+                <button type="button" data-k="=" aria-label="算出結果">=</button>
+              </div>
+            </div>
             <!-- 記帳方式：先選「付款狀態」「跟誰分帳」，再填金額；這幾個選擇只改設定、不會動到已填的欄位。
                  底下的 checkbox／select 是真正儲存用的欄位（維持原 ID），可見的是上面的切換鈕。 -->
             <div class="tr-mode-card" id="trModeCard">
               <input type="checkbox" id="trPending" hidden>
+              <div class="tr-mode-row" id="trPendRow">
+                <span class="tr-mode-label">狀態</span>
+                <div class="seg" id="trPendSeg">
+                  <button type="button" data-v="0" class="active">已付款</button>
+                  <button type="button" data-v="1">還沒付款</button>
+                </div>
+              </div>
               <div class="tr-mode-row" id="trSharedRow">
                 <span class="tr-mode-label">分帳</span>
                 <div class="seg" id="trShareSeg">
@@ -1025,6 +1068,13 @@
                 <input type="checkbox" id="trShared" hidden>
               </div>
               <div class="tr-ledger" id="trLedgerFields" style="display:none;">
+                <div class="tr-mode-row">
+                  <span class="tr-mode-label">誰付</span>
+                  <div class="seg" id="trPayerSeg">
+                    <button type="button" data-v="partner" class="active">對方付</button>
+                    <button type="button" data-v="me">我付</button>
+                  </div>
+                </div>
                 <div class="tr-mode-row">
                   <span class="tr-mode-label">怎麼分</span>
                   <div class="seg" id="trSplitSeg">
@@ -1040,27 +1090,7 @@
                   <option value="split">平分（各一半）</option>
                   <option value="advance">全額代墊</option>
                 </select>
-                <p class="hint" style="margin:0;">由下方「付款帳戶」決定誰先付：有選帳戶＝你先付；不選＝對方先付。</p>
                 <p class="hint" id="trAdvanceHint" style="display:none; margin:0;">「我先付、全額代墊」代表整筆其實是對方的花費，不用選主/子類別，會直接統一存成「代墊」方便之後辨識。若是「對方先付、全額代墊」，代表整筆其實是你自己的花費，請照常選類別。</p>
-              </div>
-            </div>
-            <div class="amount-hero">
-              <div class="amount-label">金額</div>
-              <div class="amount-input-row">
-                <span>$</span>
-                <input type="text" id="trAmount" inputmode="decimal" autocomplete="off" placeholder="0 或算式 100-50/3" required>
-                <button type="button" id="trAmountClear" aria-label="清除金額">清除</button>
-              </div>
-              <div class="amount-calc-result" id="trCalcResult" aria-live="polite" style="display:none;"></div>
-              <div class="amount-calc-keys" id="trCalcKeys">
-                <button type="button" data-k="+" aria-label="加">+</button>
-                <button type="button" data-k="-" aria-label="減">−</button>
-                <button type="button" data-k="*" aria-label="乘">×</button>
-                <button type="button" data-k="/" aria-label="除">÷</button>
-                <button type="button" data-k="(">(</button>
-                <button type="button" data-k=")">)</button>
-                <button type="button" data-k="back" aria-label="刪除一個字">⌫</button>
-                <button type="button" data-k="=" aria-label="算出結果">=</button>
               </div>
             </div>
             <div class="cat-select-row" id="trCatRow">
@@ -1108,7 +1138,7 @@
           </div>
         </details>
         <div class="tr-search-row" id="trSearchRow">
-          <input type="search" id="trSearchInput" placeholder="搜尋記帳（名稱、類別、備註、金額、帳戶…）">
+          <input type="search" id="trSearchInput" placeholder="搜尋記帳（名稱、類別、備註、金額）">
           <button type="button" id="trSearchClear" class="small" style="display:none;">清除</button>
         </div>
         <div class="calendar-wrap" id="trCalendarWrap">
@@ -1148,8 +1178,7 @@
 
       <!-- 記帳：共同帳本 -->
       <div id="trSub-ledger" style="display:none;">
-        <p class="hint">記帳時勾選「共同帳本項目」並選擇誰先付款、怎麼分攤，這裡會自動幫你算出目前誰欠誰多少，等金額大到可以一次轉帳時再按「結算」。結算時選擇這筆轉帳實際入帳/出帳的帳戶，系統會把餘額一次更新好，不用自己手動再去調整帳戶。</p>
-        <div class="ledger-hero">
+                <div class="ledger-hero">
           <div class="label">目前帳本餘額</div>
           <div class="value" id="ledgerBalanceValue">打平了</div>
           <div class="hint2" id="ledgerBalanceHint">尚無未結算的共同帳本紀錄。</div>
@@ -1164,7 +1193,7 @@
         </div>
         <!-- 核對：貼上 LINE 記帳內容，自動找出兩邊不一樣的地方 -->
         <details class="recon-box" id="reconBox">
-          <summary>核對 LINE 記帳（找出哪幾筆對不上）</summary>
+          <summary>匯入龍寶寶帳款／核對差異</summary>
           <p class="hint">龍寶寶帳本：打開帳本網頁，先滑到要核對的最早日期，全選、複製，直接貼進來（不用整理）。也可以自己一行打一筆，例如「12/5 晚餐 320」。</p>
           <textarea id="reconText" rows="7" placeholder="12/5 晚餐 320&#10;12/6 全聯 $1,250&#10;12/8 電影票 600"></textarea>
           <div class="form-actions">
@@ -1173,11 +1202,6 @@
             <button type="button" class="small" id="reconClearBtn">清除</button>
           </div>
           <div id="reconResult"></div>
-        </details>
-        <details class="recon-box" id="noAccBox" style="display:none;">
-          <summary id="noAccTitle">待補付款方式</summary>
-          <p class="hint">近 60 天你付款、但沒選帳戶的支出。選好帳戶就會扣該帳戶餘額；如果餘額已經自己調整過，就不要選。</p>
-          <div id="noAccList"></div>
         </details>
         <h2 style="font-size:15px;" id="ledgerListTitle">未結算明細</h2>
         <input type="search" id="ledgerSearch" placeholder="搜尋品項、備註、金額、日期（如 全聯、320、12/5）" autocomplete="off">
@@ -1242,7 +1266,7 @@
                 <label>誰先付款
                   <select id="tplPayer">
                     <option value="me">我先付</option>
-                    <option value="partner">對方先付</option>
+                    <option value="partner" selected>對方先付</option>
                   </select>
                 </label>
                 <label>分攤方式
@@ -1477,7 +1501,7 @@
                 </div>
                 <p class="hint" style="margin:6px 0 0;">預算只會扣「你自己要負擔的那一份」：平分算一半；「我先付、全額代墊」整筆是對方的，不佔你的預算；「對方先付、全額代墊」整筆是你的，全額計入。</p>
               </div>
-              <p class="hint full" style="margin:0;">待付款的金額會先從該月預算扣掉，但不會動帳戶餘額，也不會算進支出統計；付款後按「已付款」才會正式記帳。</p>
+              <p class="hint full" style="margin:0;">待付款的金額會先從該月預算扣掉，但不會算進支出統計；付款後按「已付款」才會正式記帳。</p>
               <div class="form-actions">
                 <button type="submit" class="primary">儲存待付款</button>
                 <button type="button" id="ordCancel">清空表單</button>
@@ -1510,10 +1534,10 @@
           <option value="partner">對方先付</option>
         </select>
       </label>
-      <label class="full">付款方式（扣款帳戶）
+      <label class="full" id="payAccountWrap">付款方式（扣款帳戶）
         <select id="payAccount"></select>
       </label>
-      <p class="hint full" style="margin:0;">確認後會新增一筆支出到記帳、從所選帳戶扣款，並移除這筆待付款（預算不會重複計算）。實付金額若跟下單時不同（例如運費），可以直接改。</p>
+      <p class="hint full" style="margin:0;">確認後會新增一筆支出到記帳，並移除這筆待付款（預算不會重複計算）。實付金額若跟下單時不同（例如運費），可以直接改。</p>
       <div class="form-actions">
         <button type="submit" class="primary">確認付款並記帳</button>
         <button type="button" id="payCancel">取消</button>
@@ -1628,7 +1652,7 @@ try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persis
 // 目前開啟的網頁是不是最新版本、跟後端 Apps Script 版本是否一致。
 // 2026-09-15-2：移除獨立的「利息紀錄」分頁，整合進「記帳」——利息／股息現在
 // 就是一筆收入記帳（見 #trQuickInterestBtn），不再有專屬的 InterestRecords 表。
-const FRONTEND_VERSION = '2026-11-01-merge-subcat';
+const FRONTEND_VERSION = '2026-12-23-simple';
 $('#verFrontend').textContent = FRONTEND_VERSION;
 // 記住最近一次從後端拿到的版本號，用來跟前端版本比對，
 // 提醒「忘記在 Apps Script 部署新版本」這種最常見的連線失敗原因。
@@ -2210,10 +2234,7 @@ function accumulateLocalDelta_(t, sign, deltas){
   }
 }
 function applyLocalDeltas_(deltas){
-  Object.keys(deltas).forEach(accId => {
-    const a = state.accounts.find(x => x.id === accId);
-    if(a && deltas[accId]) a.balance = (Number(a.balance) || 0) + deltas[accId];
-  });
+  // 帳戶餘額改成每月在「總覽」手動更新，記帳不再自動增減
 }
 // 前端版重複偵測（同日期＋類型＋主/子類別＋金額），取代以前要等後端掃整張表才知道
 function findLocalDuplicate_(data, excludeId){
@@ -2411,7 +2432,40 @@ $$('#accFavFilterBar button').forEach(b => {
   });
 });
 
+// ---------- 每月更新帳戶剩餘金額 ----------
+const balDraft = new Map(); // 打到一半的數字，背景重畫時保留
+function renderBalanceBox_(){
+  const accounts = sortAccountsForSelect(state.accounts);
+  $('#balBox').style.display = accounts.length ? '' : 'none';
+  const month = todayStr_().slice(0,7);
+  const due = accounts.filter(a => !a.updatedAt || localDateStr_(new Date(a.updatedAt)).slice(0,7) !== month);
+  const status = $('#balStatus');
+  status.textContent = due.length ? `這個月還有 ${due.length} 個帳戶沒更新` : '這個月都更新過了';
+  status.classList.toggle('due', due.length > 0);
+  if($('#balRows').contains(document.activeElement)) return;
+  $('#balRows').innerHTML = accounts.map(a => `<label class="bal-row"><span>${escapeHtml(a.name)}</span>
+    <input type="number" step="0.01" inputmode="decimal" data-bal="${a.id}" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : (Number(a.balance) || 0))}"></label>`).join('');
+}
+$('#balRows').addEventListener('input', e => { if(e.target.dataset.bal) balDraft.set(e.target.dataset.bal, e.target.value); });
+$('#balSaveBtn').addEventListener('click', async () => {
+  const inputs = $$('#balRows input[data-bal]');
+  if(inputs.some(i => i.value.trim() === '' || !isFinite(Number(i.value)))){ alert('有帳戶金額空白或格式不對。'); return; }
+  try{
+    await runBusy(async () => {
+      for(const i of inputs){
+        const a = state.accounts.find(x => x.id === i.dataset.bal);
+        if(!a) continue;
+        const saved = await apiPost('update','accounts',{ ...a, balance: Number(i.value) });
+        upsertLocal('accounts', saved);
+        balDraft.delete(a.id);
+      }
+      renderAll();
+    }, '更新餘額中…');
+  }catch(err){ alert('更新失敗：' + err.message + '\n已經存好的帳戶不受影響，可以再按一次。'); }
+});
+
 function renderDashboard(){
+  renderBalanceBox_();
   const byType = {};
   let totalAssets = 0;
   state.accounts.forEach(a => {
@@ -2991,7 +3045,7 @@ function renderOrders_(){
     if(o.note) meta.push(escapeHtml(o.note));
     const isSplit = o.splitMode === 'split';
     const isAdv = o.splitMode === 'advance';
-    const myPays = o.payer !== 'partner';
+    const myPays = o.payer === 'me';
     let ledgerBadge = '';
     let shareNote = '';
     if(isSplit){
@@ -3034,7 +3088,7 @@ function editOrder(id){
   $('#ordNote').value = o.note || '';
   const sharedOrd = o.splitMode === 'split' || o.splitMode === 'advance';
   $('#ordShared').checked = sharedOrd;
-  $('#ordPayer').value = o.payer === 'partner' ? 'partner' : 'me';
+  $('#ordPayer').value = o.payer === 'me' ? 'me' : 'partner';
   $('#ordSplitMode').value = sharedOrd ? o.splitMode : 'split';
   $('#ordLedgerFields').style.display = sharedOrd ? '' : 'none';
   populateOrdCategories_(o.category, o.subcategory);
@@ -3104,7 +3158,7 @@ async function convertEditingTransactionToOrder_(){
   const splitMode = shared ? $('#trSplitMode').value : 'personal';
   const payer = shared ? $('#trPayer').value : 'me';
   const label = note || category;
-  if(!confirm(`確定把「${label}」$${fmt(amount)} 改成「待付款」嗎？\n這筆記帳會移除，帳戶餘額自動還原，金額改計入 ${date.slice(0,7)} 的月預算。`)) return;
+  if(!confirm(`確定把「${label}」$${fmt(amount)} 改成「待付款」嗎？\n這筆記帳會移除，金額改計入 ${date.slice(0,7)} 的月預算。`)) return;
   try{
     await runBusy(async () => {
       const result = await apiPost('convertTxToOrderTx', 'transactions', {
@@ -3134,14 +3188,14 @@ function openPayOrder(id){
     accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}（${escapeHtml(a.type)}）</option>`).join('');
   const sharedOrd = o.splitMode === 'split' || o.splitMode === 'advance';
   $('#payPayerWrap').style.display = sharedOrd ? '' : 'none';
-  $('#payPayer').value = o.payer === 'partner' ? 'partner' : 'me';
+  $('#payPayer').value = o.payer === 'me' ? 'me' : 'partner';
   syncPayAccountDefault_();
   $('#payOrderBackdrop').classList.add('show');
 }
 // 對方先付時，錢不是從我的帳戶出，預設「不指定」；我先付才預設現金帳戶（仍可手動更改）
 function syncPayAccountDefault_(){
   const partnerPays = $('#payPayerWrap').style.display !== 'none' && $('#payPayer').value === 'partner';
-  $('#payAccount').value = partnerPays ? '' : (defaultCashAccountId() || '');
+  $('#payAccount').value = ''; // 一律視為現金，不扣帳戶
 }
 $('#payPayer').addEventListener('change', syncPayAccountDefault_);
 function closePayOrder_(){ $('#payOrderBackdrop').classList.remove('show'); }
@@ -3259,7 +3313,7 @@ $('#transactionsList').addEventListener('change', e => {
 $('#trBatchDeleteBtn').addEventListener('click', async () => {
   const ids = trBatchVisibleSelected_().filter(id => trBatchEligible_(state.transactions.find(x => x.id === id), 'delete'));
   if(!ids.length){ alert('請先勾選要刪除的記帳。'); return; }
-  if(!confirm(`確定刪除這 ${ids.length} 筆記帳？若有連結帳戶（含轉帳的兩個帳戶），餘額會自動還原。`)) return;
+  if(!confirm(`確定刪除這 ${ids.length} 筆記帳？`)) return;
   try{
     await runBusy(async () => {
       const result = await apiPost('batchDeleteTransactionsTx','transactions',{ ids });
@@ -3365,7 +3419,7 @@ function renderTransactions(){
       const isIn = t.payer === 'partner';
       const directionLabel = isIn ? '對方轉入' : '轉給對方';
       const primary = t.note || '共同帳本結算';
-      const metaParts = [t.date, `<span class="badge">結算</span> ${directionLabel} · ${accName}`];
+      const metaParts = [t.date, `<span class="badge">結算</span> ${directionLabel}`];
       return `<div class="item-card">
         ${trBatchCheckboxHtml_(t.id)}
         <div class="item-top">
@@ -3376,7 +3430,6 @@ function renderTransactions(){
           <div class="item-value ${isIn ? 'income' : 'expense'}">${isIn ? '+' : '-'}$${fmt(t.amount)}</div>
         </div>
         <div class="item-actions">
-          <button class="small" onclick="changeSettlementAccount('${t.id}')">修改帳戶</button>
           <button class="small danger" onclick="deleteTransaction('${t.id}')">刪除</button>
         </div>
       </div>`;
@@ -3413,7 +3466,7 @@ function renderTransactions(){
     //   平分（split）→ 這筆錢一半是我的、一半是對方的，主要（大字）要顯示的是
     //   我自己實際要負擔的那一份（myExpenseShare_），原始總金額改成小字附註，
     //   避免誤以為整筆都是自己花的。
-    const isPureAdvance = isExpense && t.splitMode === 'advance' && t.payer !== 'partner';
+    const isPureAdvance = isExpense && t.splitMode === 'advance' && t.payer === 'me';
     const isSplitShare = isExpense && t.splitMode === 'split';
     const shareNote = isSplitShare
       ? `<div class="item-share-note">總金額 $${fmt(t.amount)}（平分）</div>`
@@ -3535,11 +3588,8 @@ function syncTrAccountVisibility_(){
 //   自己的支出：有選帳戶＝已付款；沒選＝還沒付款（待付款）
 //   跟另一半分帳：有選帳戶＝我先付；沒選＝對方先付
 function autoDeriveTrMode_(){
-  const isExp = $('#trType').value === 'expense';
-  const shared = isExp && $('#trShared').checked;
-  const hasAcc = !!$('#trAccount').value;
-  if(shared) $('#trPayer').value = hasAcc ? 'me' : 'partner';
-  $('#trPending').checked = isExp && !$('#trId').value && !shared && !hasAcc && !trQuickInterestMode;
+  // 只有「新增支出」可以選還沒付款
+  if($('#trType').value !== 'expense' || $('#trId').value) $('#trPending').checked = false;
   syncTrPendingUI_();
 }
 $('#trAccount').addEventListener('change', autoDeriveTrMode_);
@@ -3552,6 +3602,9 @@ function syncTrModeUI_(){
   const shared = $('#trShared').checked;
   $$('#trShareSeg button').forEach(b => b.classList.toggle('active', (b.dataset.v === '1') === shared));
   $$('#trSplitSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === $('#trSplitMode').value));
+  $$('#trPayerSeg button').forEach(b => b.classList.toggle('active', b.dataset.v === $('#trPayer').value));
+  $$('#trPendSeg button').forEach(b => b.classList.toggle('active', (b.dataset.v === '1') === pending));
+  $('#trPendRow').style.display = $('#trId').value ? 'none' : '';
   syncTrAccountVisibility_();
   renderTrPreview_();
 }
@@ -3566,6 +3619,10 @@ function bindSeg_(segSel, getEl, toValue){
 }
 bindSeg_('#trShareSeg', () => $('#trShared'), (el, v) => { el.checked = v === '1'; });
 bindSeg_('#trSplitSeg', () => $('#trSplitMode'), (el, v) => { el.value = v; });
+bindSeg_('#trPayerSeg', () => $('#trPayer'), (el, v) => { el.value = v; });
+bindSeg_('#trPendSeg', () => $('#trPending'), (el, v) => { el.checked = v === '1'; });
+$('#trPending').addEventListener('change', syncTrPendingUI_);
+$('#trSplitMode').addEventListener('change', syncTrModeUI_);
 
 // ---------- 金額計算機：金額欄可直接輸入 100-50/3 之類的算式 ----------
 // 自己解析（不用 eval），支援 + - * / 與括號、小數、千分位逗號、全形符號；
@@ -3672,12 +3729,8 @@ function renderTrPreview_(){
   if(!(amt > 0)){ el.style.display = 'none'; return; }
   const accName = id => { const a = state.accounts.find(x => x.id === id); return a ? a.name : ''; };
   const lines = [];
-  if(type === 'transfer'){
-    const f = accName($('#trAccount').value), t = accName($('#trToAccount').value);
-    lines.push(`轉帳 <b>$${fmt(amt)}</b>：${escapeHtml(f || '（未選轉出）')} → ${escapeHtml(t || '（未選轉入）')}，不計入收支`);
-  } else if(type === 'income'){
-    const a = accName($('#trAccount').value);
-    lines.push(`收入 <b>$${fmt(amt)}</b>，` + (a ? `「${escapeHtml(a)}」餘額 +$${fmt(amt)}` : '未選帳戶，不會動任何帳戶餘額'));
+  if(type === 'income'){
+    lines.push(`收入 <b>$${fmt(amt)}</b>`);
   } else {
     const shared = $('#trShared').checked;
     const payer = shared ? $('#trPayer').value : 'me';
@@ -3688,14 +3741,7 @@ function renderTrPreview_(){
     if(mode === 'advance' && payer === 'me') lines.push(`整筆 <b>$${fmt(amt)}</b> 是對方的花費，<b>不計入你的支出／預算</b>（類別自動為「代墊」）`);
     else if(mode === 'split') lines.push(`總額 <b>$${fmt(amt)}</b>，平分後你的支出／預算計入 <b>$${fmt(mine)}</b>`);
     else lines.push(`你的支出／預算計入 <b>$${fmt(mine)}</b>`);
-    if(pending){
-      lines.push(`待付款：先計入 ${escapeHtml(month || '該月')} 月預算，付款確認前不動帳戶餘額`);
-    } else if(payer === 'partner'){
-      lines.push('對方先付，不會從你的任何帳戶扣款');
-    } else {
-      const a = accName($('#trAccount').value);
-      lines.push(a ? `「${escapeHtml(a)}」餘額 −$${fmt(amt)}` : '未選帳戶，不會動任何帳戶餘額');
-    }
+    if(pending) lines.push(`待付款：先計入 ${escapeHtml(month || '該月')} 月預算`);
     if(shared){
       const owed = mode === 'advance' ? amt : amt / 2;
       lines.push(`共同帳本：${payer === 'me' ? '對方欠你' : '你欠對方'} <b>$${fmt(owed)}</b>${pending ? '（付款後才記入）' : ''}`);
@@ -3742,7 +3788,7 @@ function myExpenseShare_(t){
   const amt = Number(t.amount) || 0;
   if(!t.splitMode || t.splitMode === 'personal') return amt;
   if(t.splitMode === 'split') return amt / 2;
-  if(t.splitMode === 'advance') return t.payer === 'partner' ? amt : 0;
+  if(t.splitMode === 'advance') return t.payer !== 'me' ? amt : 0;
   return amt;
 }
 function isAdvanceMode_(){
@@ -4331,7 +4377,7 @@ window.openProjectForm_ = id => {
       <label class="full">專案名稱<input type="text" id="pjName" required placeholder="例如：爸爸買手機、媽媽旅費" value="${p ? escapeHtml(p.name) : ''}"></label>
       <label>誰給的<select id="pjSource">${['爸爸','媽媽','其他'].map(x => `<option ${x === src ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <label>收到金額<input type="number" id="pjFund" step="0.01" min="0" required value="${p ? p.fundAmount : ''}"></label>
-      <label class="full">收到的錢放在哪個帳戶（例如現金）<select id="pjAcc" required>${projAccOptions_(p ? p.fundAccountId : defaultCashAccountId())}</select></label>
+      <label class="full" style="display:none;">帳戶<select id="pjAcc">${projAccOptions_(p ? p.fundAccountId : defaultCashAccountId())}</select></label>
       <label>開始日期<input type="date" id="pjDate" required value="${p ? p.startDate : todayStr_()}"></label>
       <label class="full">備註<input type="text" id="pjNote" placeholder="選填" value="${p ? escapeHtml(p.note || '') : ''}"></label>
       <div class="form-actions"><button type="submit" class="primary">儲存</button><button type="button" id="pjCancel">取消</button></div>
@@ -4341,10 +4387,9 @@ window.openProjectForm_ = id => {
     e.preventDefault();
     const fund = parseFloat($('#pjFund').value);
     if(!(fund >= 0) || isNaN(fund)){ alert('請輸入收到的金額。'); return; }
-    if(!$('#pjAcc').value){ alert('請選擇收款帳戶。'); return; }
     const data = Object.assign({}, p || {}, {
       name: $('#pjName').value.trim(), source: $('#pjSource').value, fundAmount: fund,
-      fundAccountId: $('#pjAcc').value, startDate: $('#pjDate').value, note: $('#pjNote').value.trim(),
+      fundAccountId: '', startDate: $('#pjDate').value, note: $('#pjNote').value.trim(),
       status: p ? p.status : 'open'
     });
     try{
@@ -4366,27 +4411,25 @@ window.openProjectItemForm_ = (projectId, itemId) => {
   const it = itemId ? (state.projectItems || []).find(x => x.id === itemId) : null;
   const payer = it ? it.payer : 'fund';
   projOpenModal_(`<h3>${it ? '編輯支出' : '記一筆專案支出'}</h3>
-    <p class="pay-sub">${escapeHtml((state.projects.find(x => x.id === projectId) || {}).name || '')}（不會動到帳戶餘額）</p>
+    <p class="pay-sub">${escapeHtml((state.projects.find(x => x.id === projectId) || {}).name || '')}</p>
     <form class="entry" id="projItemForm">
       <label class="full">名稱<input type="text" id="piName" required placeholder="例如：手機、午餐、計程車" value="${it ? escapeHtml(it.name || '') : ''}"></label>
       <label>金額<input type="number" id="piAmount" step="0.01" min="0" required value="${it ? it.amount : ''}"></label>
       <label>日期<input type="date" id="piDate" required value="${it ? it.date : todayStr_()}"></label>
       <label class="full">誰付的<select id="piPayer">${Object.keys(PROJ_PAYERS).map(k => `<option value="${k}" ${k === payer ? 'selected' : ''}>${PROJ_PAYERS[k]}</option>`).join('')}</select></label>
-      <label class="full" id="piAccWrap" style="display:${payer === 'me' ? '' : 'none'};">用哪個自己的帳戶付的<select id="piAcc">${projAccOptions_(it ? it.accountId : '', '請選擇')}</select></label>
+      <label class="full" id="piAccWrap" style="display:none;">用哪個自己的帳戶付的<select id="piAcc">${projAccOptions_(it ? it.accountId : '', '請選擇')}</select></label>
       <label class="full">備註<input type="text" id="piNote" placeholder="選填" value="${it ? escapeHtml(it.note || '') : ''}"></label>
       <div class="form-actions"><button type="submit" class="primary">儲存</button><button type="button" id="piSaveNext" style="display:${it ? 'none' : ''};">儲存並記下一筆</button><button type="button" id="piCancel">取消</button></div>
     </form>`);
-  $('#piPayer').onchange = () => { $('#piAccWrap').style.display = $('#piPayer').value === 'me' ? '' : 'none'; };
   $('#piCancel').onclick = projCloseModal_;
   const save = async keepOpen => {
     const amount = parseFloat($('#piAmount').value) || 0;
     if(amount <= 0){ alert('請輸入大於 0 的金額。'); return; }
     if(!$('#piName').value.trim()){ alert('請輸入名稱。'); return; }
     const pay = $('#piPayer').value;
-    if(pay === 'me' && !$('#piAcc').value){ alert('請選擇你用哪個帳戶付的。'); return; }
     const data = Object.assign({}, it || {}, {
       projectId, name: $('#piName').value.trim(), amount, date: $('#piDate').value,
-      payer: pay, accountId: pay === 'me' ? $('#piAcc').value : '',
+      payer: pay, accountId: '',
       note: $('#piNote').value.trim()
     });
     try{
@@ -4422,19 +4465,17 @@ window.openCloseProject_ = id => {
   if(!p) return;
   const items = projItems_(id);
   const owed0 = projCompute_(p, items, {}).owed;
-  const wallet = state.accounts.find(a => /妹妹|共用|共同/.test(String(a.name)));
-  const reimbHtml = (owed0.sister > 0 ? `<label class="full">妹妹先付了 $${fmt(owed0.sister)}，從哪個帳戶還給她？<select data-reimb="sister">${projAccOptions_(p.fundAccountId)}</select></label>` : '') +
-    (owed0.partner > 0 ? `<div class="full hint" style="margin:0;">另一半先付了 $${fmt(owed0.partner)}：不用現在付款，結案後會記入「共同帳本」，之後跟其他款項一起結算。</div>` : '');
+  const reimbHtml = (owed0.sister > 0 ? `<div class="full hint" style="margin:0;">妹妹先付了 $${fmt(owed0.sister)}，記得拿現金還她。</div>` : '') +
+    (owed0.partner > 0 ? `<div class="full hint" style="margin:0;">另一半先付了 $${fmt(owed0.partner)}：結案後會記入「共同帳本」，之後一起結算。</div>` : '');
   projOpenModal_(`<h3>結案：${escapeHtml(p.name)}</h3>
-    <p class="pay-sub">確認後會一次整合進記帳與帳戶餘額；之後發現不對可以「取消結案」完整還原。</p>
+    <p class="pay-sub">確認後會一次整合進記帳；之後發現不對可以「取消結案」完整還原。</p>
     <form class="entry" id="projCloseForm">
       <label class="full">結案日期<input type="date" id="pcDate" required value="${todayStr_()}"></label>
       ${reimbHtml}
       <div class="full" id="pcLeftoverWrap">
         <div class="map-grid">
           <label>剩餘怎麼處理
-            <select id="pcMode"><option value="pocket">轉入自己零用金</option><option value="shared" ${wallet ? 'selected' : ''}>放進跟妹妹共用的錢包</option></select></label>
-          <label id="pcWalletWrap">放進哪個錢包帳戶<select id="pcWallet">${projAccOptions_(wallet ? wallet.id : '', '請選擇')}</select></label>
+            <select id="pcMode"><option value="pocket">歸自己（記一筆收入）</option><option value="shared">放進跟妹妹共用的錢包</option></select></label>
         </div>
       </div>
       <div class="full proj-preview" id="pcPreview"></div>
@@ -4443,23 +4484,20 @@ window.openCloseProject_ = id => {
   const gather = () => {
     const reimburse = {};
     $$('#projCloseForm select[data-reimb]').forEach(sel => { reimburse[sel.dataset.reimb] = sel.value; });
-    return { reimburse, leftoverMode: $('#pcMode').value, leftoverAccountId: $('#pcWallet').value };
+    return { reimburse, leftoverMode: $('#pcMode').value, leftoverAccountId: '' };
   };
   const refresh = () => {
     const opts = gather();
     const c = projCompute_(p, items, opts);
     $('#pcLeftoverWrap').style.display = c.remaining > 0.005 ? '' : 'none';
-    $('#pcWalletWrap').style.display = (c.remaining > 0.005 && opts.leftoverMode === 'shared') ? '' : 'none';
-    const lines = Object.keys(c.byAcc).filter(k => Math.abs(c.byAcc[k]) > 0.005).map(k =>
-      `<div>${escapeHtml(projAccName_(k))}：<b style="color:${c.byAcc[k] > 0 ? 'var(--green)' : 'var(--red)'}">${c.byAcc[k] > 0 ? '+' : '-'}$${fmt(Math.abs(c.byAcc[k]))}</b></div>`).join('');
     let result;
     if(c.remaining > 0.005) result = opts.leftoverMode === 'shared'
       ? `剩餘 <b>$${fmt(c.remaining)}</b> → 放進共用錢包（不算你的收入）`
       : `剩餘 <b>$${fmt(c.remaining)}</b> → 歸自己，記一筆收入「專案結餘」`;
-    else if(c.remaining < -0.005) result = `超支 <b style="color:var(--red)">$${fmt(-c.remaining)}</b> → 你自己補貼，記一筆支出「專案補貼」（錢已經在上面的帳戶扣掉了）`;
+    else if(c.remaining < -0.005) result = `超支 <b style="color:var(--red)">$${fmt(-c.remaining)}</b> → 你自己補貼，記一筆支出「專案補貼」`;
     else result = '剛好用完，沒有剩餘。';
     const partnerNote = c.owed.partner > 0 ? `<br>另一半先付 <b>$${fmt(c.owed.partner)}</b> → 記入共同帳本（你欠對方，不計你的支出）` : '';
-    $('#pcPreview').innerHTML = `收到專款 <b>$${fmt(c.F)}</b>，已花 <b>$${fmt(c.spent)}</b><br>${result}${partnerNote}<br><div style="margin-top:6px;color:var(--ink-soft);">各帳戶最後增減：</div>${lines || '<div>（沒有帳戶增減）</div>'}`;
+    $('#pcPreview').innerHTML = `收到專款 <b>$${fmt(c.F)}</b>，已花 <b>$${fmt(c.spent)}</b><br>${result}${partnerNote}`;
   };
   $$('#projCloseForm select').forEach(sel => sel.addEventListener('change', refresh));
   refresh();
@@ -4468,7 +4506,6 @@ window.openCloseProject_ = id => {
     e.preventDefault();
     const opts = gather();
     const c = projCompute_(p, items, opts);
-    if(c.remaining > 0.005 && opts.leftoverMode === 'shared' && !opts.leftoverAccountId){ alert('請選擇要放進哪個共用錢包帳戶。'); return; }
     if(!confirm(`確定結案「${p.name}」嗎？`)) return;
     try{
       await runBusy(async () => {
@@ -4485,7 +4522,7 @@ window.openCloseProject_ = id => {
 
 window.reopenProject_ = async id => {
   const p = state.projects.find(x => x.id === id);
-  if(!p || !confirm(`取消結案「${p.name}」？\n結案時產生的記帳會全部移除、帳戶餘額還原，專案回到進行中。`)) return;
+  if(!p || !confirm(`取消結案「${p.name}」？\n結案時產生的記帳會全部移除，專案回到進行中。`)) return;
   try{
     await runBusy(async () => {
       const result = await apiPost('reopenProjectTx','transactions',{ id });
@@ -4499,7 +4536,7 @@ window.reopenProject_ = async id => {
 window.deleteProject_ = async id => {
   const p = state.projects.find(x => x.id === id);
   if(!p) return;
-  const extra = p.status === 'closed' ? '\n這個專案已結案，結案產生的記帳也會一併移除並還原帳戶餘額。' : '';
+  const extra = p.status === 'closed' ? '\n這個專案已結案，結案產生的記帳也會一併移除。' : '';
   if(!confirm(`確定刪除專案「${p.name}」與它所有支出明細？${extra}`)) return;
   try{
     await runBusy(async () => {
@@ -4525,7 +4562,7 @@ window.moveTxToProject_ = ids => {
   if(!open.length){ alert('目前沒有進行中的專案，請先到「專案」頁新增一個。'); return; }
   const total = ids.reduce((s,id) => s + (Number((state.transactions.find(x => x.id === id) || {}).amount) || 0), 0);
   projOpenModal_(`<h3>移到專案</h3>
-    <p class="pay-sub">共 ${ids.length} 筆、$${fmt(total)}。移過去後這些記帳會從記帳清單移除、帳戶餘額自動還原；專案結案時才會重新整合進帳戶。有帳戶的算「我先付」，沒帳戶的算「專款直接付」，另一半先付的維持原樣。</p>
+    <p class="pay-sub">共 ${ids.length} 筆、$${fmt(total)}。移過去後這些記帳會從記帳清單移除，專案結案時才重新整合。</p>
     <form class="entry" id="mvForm">
       <label class="full">移到哪個專案<select id="mvProject">${open.map(p => `<option value="${p.id}">${escapeHtml(p.name)}（${escapeHtml(p.source || '')} $${fmt(p.fundAmount)}）</option>`).join('')}</select></label>
       <div class="form-actions"><button type="submit" class="primary">確認移動</button><button type="button" id="mvCancel">取消</button></div>
@@ -5125,16 +5162,6 @@ function validateTxBeforeSave_(d, editId, quickMode){
   // 金額特別大
   if(d.amount >= 100000 && !confirm(`金額是 $${fmt(d.amount)}，確定沒多打一個 0 嗎？`)) return false;
 
-  // 「還沒付款」的待付款不動帳戶，不需要帳戶檢查
-  if(!editId && $('#trPending').checked) return true;
-  const oldTx = editId ? state.transactions.find(x => x.id === editId) : null;
-
-  // 沒選帳戶：不會動任何餘額
-  const noAccountOk = d.type === 'expense' && d.payer === 'partner';
-  if(!d.accountId && !noAccountOk && !quickMode && !(oldTx && !oldTx.accountId)){
-    const what = d.type === 'income' ? '收到的錢不會加到任何帳戶' : '不會從任何帳戶扣款';
-    if(!confirm(`「${label}」$${fmt(d.amount)} 沒有選帳戶，${what}，帳戶餘額會跟實際不一樣。\n\n確定不選帳戶就儲存嗎？\n（按取消可回去選帳戶）`)) return false;
-  }
   return true;
 }
 
@@ -5355,6 +5382,7 @@ function resetTransactionForm(){
 window.editTransaction = id => {
   const t = state.transactions.find(x => x.id === id);
   if(!t) return;
+  if(t.type === 'transfer'){ alert('已經不使用轉帳紀錄了（帳戶餘額改成每月手動更新）。這筆可以直接刪除。'); return; }
   trQuickInterestMode = false; // 編輯既有記帳一律用一般帳戶選單，不受先前的利息快速入帳模式影響
   trQuickIncomeCategory = '';
   $('#trId').value = t.id;
@@ -5370,7 +5398,7 @@ window.editTransaction = id => {
     const shared = t.splitMode && t.splitMode !== 'personal';
     $('#trShared').checked = shared;
     $('#trLedgerFields').style.display = shared ? '' : 'none';
-    $('#trPayer').value = t.payer === 'partner' ? 'partner' : 'me';
+    $('#trPayer').value = t.payer === 'me' ? 'me' : 'partner';
     $('#trSplitMode').value = t.splitMode === 'advance' ? 'advance' : 'split';
     syncCatRowVisibility();
     syncPayerAccount_();
@@ -5390,7 +5418,7 @@ window.editTransaction = id => {
 window.deleteTransaction = id => {
   const tx0 = state.transactions.find(x => x.id === id);
   if(tx0 && (tx0.projectId || tx0.type === 'project')){ alert('這筆是專案結案產生的，請到「專案」頁按「取消結案」。'); return; }
-  if(!confirm('確定刪除這筆記帳？若有連結帳戶（含轉帳的兩個帳戶），餘額會自動還原。')) return;
+  if(!confirm('確定刪除這筆記帳？')) return;
   const old = state.transactions.find(x => x.id === id);
   if(old){
     const deltas = {};
@@ -5413,12 +5441,13 @@ function renderTrTemplateChips(){
   const row = $('#trTemplateRow');
   const chips = $('#trTemplateChips');
   if(!row || !chips) return;
-  if(!state.recurring.length){
+  const usable = state.recurring.filter(t => t.type !== 'transfer');
+  if(!usable.length){
     row.style.display = 'none';
     return;
   }
   row.style.display = '';
-  chips.innerHTML = state.recurring.map(t =>
+  chips.innerHTML = usable.map(t =>
     `<button type="button" class="tpl-chip" onclick="applyTemplateToTr('${t.id}')">${escapeHtml(t.name)}</button>`
   ).join('');
 }
@@ -5446,7 +5475,7 @@ window.applyTemplateToTr = id => {
     const shared = trType === 'expense' && recIsShared_(t);
     $('#trShared').checked = shared;
     $('#trLedgerFields').style.display = shared ? '' : 'none';
-    $('#trPayer').value = t.payer === 'partner' ? 'partner' : 'me';
+    $('#trPayer').value = t.payer === 'me' ? 'me' : 'partner';
     $('#trSplitMode').value = t.splitMode === 'advance' ? 'advance' : 'split';
   }
   syncCatRowVisibility();
@@ -5470,7 +5499,7 @@ function recIsShared_(t){
 }
 function recSharedLabel_(t){
   if(!recIsShared_(t)) return '';
-  const payerLabel = t.payer === 'partner' ? '對方付' : '我付';
+  const payerLabel = t.payer === 'me' ? '我付' : '對方付';
   const modeLabel = t.splitMode === 'advance' ? '全額代墊' : '平分';
   return ` · 共同帳本（${payerLabel}・${modeLabel}）`;
 }
@@ -5560,7 +5589,7 @@ window.editTemplateManage = id => {
   const shared = tplType !== 'transfer' && recIsShared_(t);
   $('#tplShared').checked = shared;
   $('#tplLedgerFields').style.display = shared ? '' : 'none';
-  $('#tplPayer').value = t.payer === 'partner' ? 'partner' : 'me';
+  $('#tplPayer').value = t.payer === 'me' ? 'me' : 'partner';
   $('#tplSplitMode').value = t.splitMode === 'advance' ? 'advance' : 'split';
   $('#tplFormTitle').textContent = `編輯模板：${t.name}`;
   $('#tplSaveBtn').textContent = '更新模板';
@@ -5656,7 +5685,7 @@ function renderTemplatesManage(){
         ${t.dayOfMonth ? `<span>每月 <b>${t.dayOfMonth}</b> 號</span>` : ''}
       </div>
       <div class="item-actions">
-        <button class="small" onclick="editTemplateManage('${t.id}')">編輯</button>
+        ${isTransfer ? '' : `<button class="small" onclick="editTemplateManage('${t.id}')">編輯</button>`}
         <button class="small danger" onclick="deleteRecurring('${t.id}')">刪除</button>
       </div>
     </div>`;
@@ -5871,11 +5900,10 @@ function ledgerOwed(t){
 }
 function ledgerBalance(items){
   // 正值 = 對方欠我；負值 = 我欠對方
-  return items.reduce((sum, t) => sum + (t.payer === 'partner' ? -ledgerOwed(t) : ledgerOwed(t)), 0);
+  return items.reduce((sum, t) => sum + (t.payer === 'me' ? ledgerOwed(t) : -ledgerOwed(t)), 0);
 }
 function renderLedger(){
   renderLedgerList_();
-  renderNoAccount_();
   if(reconActive) runRecon_();
   const items = ledgerUnsettledItems();
   const balance = ledgerBalance(items);
@@ -5932,9 +5960,9 @@ function renderLedgerList_(){
   list.innerHTML = sorted.map(t => {
     const owed = ledgerOwed(t);
     const settled = String(t.settled) === 'true';
-    const payerLabel = t.payer === 'partner' ? '對方付' : '我付';
+    const payerLabel = t.payer === 'me' ? '我付' : '對方付';
     const modeLabel = t.splitMode === 'advance' ? '全額代墊' : '平分';
-    const direction = t.payer === 'partner' ? '你欠對方' : '對方欠你';
+    const direction = t.payer === 'me' ? '對方欠你' : '你欠對方';
     return `<div class="item-card">
       <div class="item-top">
         <div>
@@ -6168,7 +6196,7 @@ function reconcile_(lines){
 function reconBalance_(groups, repays){
   const all = groups.flatMap(g => g.lines);
   if(!all.length || all.some(l => !l.payer)) return null;
-  const appEff = t => (t.payer === 'partner' ? 1 : -1) * ledgerOwed(t);
+  const appEff = t => (t.payer === 'me' ? -1 : 1) * ledgerOwed(t);
   const lineEff = (l, me) => l.mine - (l.payer === me ? l.amount : 0);
   const names = [...new Set(all.map(l => l.payer))];
   // 哪個名字是「我」：看哪一個和帳本的欠款方向最一致
@@ -6223,17 +6251,6 @@ function reconSettledDate_(){
     .filter(t => t.type === 'settlement' || (t.type === 'expense' && t.splitMode && t.splitMode !== 'personal' && String(t.settled) === 'true'))
     .reduce((d, t) => t.date > d ? t.date : d, '');
 }
-// 品名裡有寫帳戶名稱（例如「藍莓 中信」）就自動帶入；沒寫就留空，之後再補
-function reconGuessAccount_(name){
-  const clean = v => String(v || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-  const full = state.accounts.filter(a => clean(a.name).length >= 2 && clean(name).includes(clean(a.name)))
-    .sort((a,b) => b.name.length - a.name.length)[0];
-  if(full) return full.id;
-  const tokens = String(name).trim().split(/\s+/);
-  const last = tokens.length > 1 ? clean(tokens[tokens.length - 1]) : '';
-  const hits = last.length >= 2 ? state.accounts.filter(a => clean(a.name).includes(last)) : [];
-  return hits.length === 1 ? hits[0].id : '';
-}
 function reconIsMine_(l, me){ return l.payer === me && Math.abs(l.mine - l.amount) <= 0.5; }
 function reconImportPlan_(lines, me, onlyMine){
   const lastSettled = reconSettledDate_();
@@ -6260,7 +6277,6 @@ function reconImportPlan_(lines, me, onlyMine){
     row.checked = choice.checked !== undefined ? choice.checked : !row.warn;
     row.fixedAdvance = row.splitMode === 'advance' && payer === 'me';
     row.cat = choice.cat !== undefined ? choice.cat : reconGuessCategory_(l.name);
-    row.acc = choice.acc !== undefined ? choice.acc : (payer === 'me' ? reconGuessAccount_(l.name) : '');
     return row;
   });
 }
@@ -6275,7 +6291,6 @@ function reconImportHtml_(rows){
     const list = cats.some(c => c[0] === sel) ? cats : [[sel, sel.replace('|', '／') || '請選類別']].concat(cats);
     return list.map(c => `<option value="${escapeHtml(c[0])}"${c[0] === sel ? ' selected' : ''}>${escapeHtml(c[1])}</option>`).join('');
   };
-  const accountOptions = sel => sortAccountsForSelect(state.accounts).map(a => `<option value="${a.id}"${a.id === sel ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
   const count = rows.filter(r => !r.skip && r.checked).length;
   return `<div class="recon-group"><h3>LINE 有、帳本沒有（${rows.length}）</h3>`
     + rows.map((r, i) => {
@@ -6284,8 +6299,7 @@ function reconImportHtml_(rows){
       if(r.skip) return `<div class="recon-row">${title}<br>不匯入：${r.skip}</div>`;
       return `<div class="recon-row"><label class="recon-check"><input type="checkbox" data-imp="${i}"${r.checked ? ' checked' : ''}><span>${title}</span></label>`
         + `${r.payer === 'me' ? '我付' : '對方付'} · ${{ personal:'個人支出', advance:'全額代墊', split:'平分' }[r.splitMode]}${r.warn ? ` · <b>${r.warn}，預設不勾</b>` : ''}`
-        + (r.fixedAdvance ? ' · 類別：代墊' : `<select data-impcat="${i}">${options(r.cat)}</select>`)
-        + (r.payer === 'me' ? `<select data-impacc="${i}"><option value="">付款方式之後再補</option>${accountOptions(r.acc)}</select>` : '') + `</div>`;
+        + (r.fixedAdvance ? ' · 類別：代墊' : `<select data-impcat="${i}">${options(r.cat)}</select>`) + `</div>`;
     }).join('')
     + `<div class="form-actions"><button type="button" class="primary" id="reconImportBtn"${count ? '' : ' disabled'}>匯入勾選的 ${count} 筆</button></div></div>`;
 }
@@ -6299,7 +6313,7 @@ function reconImport_(){
     const tx = {
       id: newClientId_(), date: r.line.date, type: 'expense',
       category: category || '其他', subcategory: subcategory || '', amount: r.line.amount,
-      accountId: r.payer === 'me' ? r.acc : '',
+      accountId: '',
       note: r.line.name, payer: r.payer, splitMode: r.splitMode,
       settled: false, recurringId: '', updatedAt: new Date().toISOString()
     };
@@ -6313,13 +6327,12 @@ function reconImport_(){
 }
 $('#reconResult').addEventListener('change', e => {
   const el = e.target;
-  const i = el.dataset.imp ?? el.dataset.impcat ?? el.dataset.impacc;
+  const i = el.dataset.imp ?? el.dataset.impcat;
   if(i === undefined) return;
   const row = reconImportRows[i];
   if(el.dataset.imp !== undefined) row.checked = el.checked;
-  else if(el.dataset.impacc !== undefined) row.acc = el.value;
   else row.cat = el.value;
-  reconChoices.set(row.key, { checked: row.checked, cat: row.cat, acc: row.acc });
+  reconChoices.set(row.key, { checked: row.checked, cat: row.cat });
   const count = reconImportRows.filter(r => !r.skip && r.checked).length;
   const btn = $('#reconImportBtn');
   btn.textContent = `匯入勾選的 ${count} 筆`;
@@ -6336,29 +6349,6 @@ $('#reconPasteBtn').addEventListener('click', async () => {
     return;
   }
   $('#reconRunBtn').click();
-});
-function renderNoAccount_(){
-  const since = new Date(Date.parse(todayStr_()) - 60 * 86400000).toISOString().slice(0,10);
-  const items = state.transactions.filter(t => t.type === 'expense' && !t.accountId && !t.projectId
-    && t.payer !== 'partner' && t.payer !== 'sister' && t.date >= since).sort((a,b) => a.date < b.date ? 1 : -1);
-  $('#noAccBox').style.display = items.length ? '' : 'none';
-  $('#noAccTitle').textContent = `待補付款方式（${items.length}）`;
-  const options = sortAccountsForSelect(state.accounts).map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
-  $('#noAccList').innerHTML = items.map(t => `<div class="recon-row">${t.date} ${escapeHtml(t.note || t.category || '')} <b>$${fmt(t.amount)}</b>
-    <select data-noacc="${t.id}"><option value="">選付款帳戶…</option>${options}</select></div>`).join('');
-}
-$('#noAccList').addEventListener('change', e => {
-  const t = state.transactions.find(x => x.id === e.target.dataset.noacc);
-  if(!t || !e.target.value) return;
-  const deltas = {};
-  accumulateLocalDelta_(t, -1, deltas);
-  const tx = Object.assign({}, t, { accountId: e.target.value, updatedAt: new Date().toISOString() });
-  accumulateLocalDelta_(tx, 1, deltas);
-  upsertLocal('transactions', tx);
-  applyLocalDeltas_(deltas);
-  enqueueOp_('updateTransactionTx', Object.assign({}, tx));
-  renderAll();
-  renderNoAccount_();
 });
 function runRecon_(){
   const box = $('#reconResult');
@@ -6483,7 +6473,7 @@ $('#ledgerSettleBtn').addEventListener('click', async () => {
   const items = ledgerUnsettledItems();
   if(!items.length){ alert('目前沒有需要結算的項目。'); return; }
   const balance = ledgerBalance(items);
-  const accountId = $('#ledgerSettleAccount').value;
+  const accountId = ''; // 不再指定帳戶
   const accountName = accountId ? (state.accounts.find(a => a.id === accountId) || {}).name : '';
   const who = balance > 0 ? '對方轉給你' : balance < 0 ? '你轉給對方' : '不用轉帳';
   const amount = Math.abs(balance);
@@ -6491,13 +6481,13 @@ $('#ledgerSettleBtn').addEventListener('click', async () => {
   if(amount >= 0.01){
     confirmMsg += accountId
       ? `\n同時會把這筆金額計入帳戶「${accountName}」的餘額。`
-      : `\n（尚未選擇轉帳帳戶，只會標記已結算，不會更動任何帳戶餘額。）`;
+      : '';
   }
   if(!confirm(confirmMsg)) return;
   // 金額有餘額且使用者有選帳戶時，額外新增一筆 type:'settlement' 的記帳紀錄，
   // 讓這筆結算轉帳也會反映在帳戶餘額與記帳清單上；payer 用來決定金額方向：
   // 'partner' = 對方轉給你（餘額增加），'me' = 你轉給對方（餘額減少）。
-  const settlement = (accountId && amount >= 0.01) ? {
+  const settlement = (amount >= 0.01) ? {
     date: todayStr_(),
     type: 'settlement',
     category: '共同帳本結算',

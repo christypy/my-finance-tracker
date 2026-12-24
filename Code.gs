@@ -1,4 +1,4 @@
-const BACKEND_VERSION_ = '2026-11-01-merge-subcat';
+const BACKEND_VERSION_ = '2026-12-23-simple';
 
 const ADVANCE_CATEGORY_NAME_ = '代墊';
 
@@ -336,30 +336,8 @@ function accumulateBalanceDelta_(data, sign, deltas) {
 // 效能：帳戶表很小，整張只讀一次，記憶體裡找出要改的列，每個帳戶只寫一次
 // （以前每個帳戶要 讀id欄 + 讀整列 + 寫整列 共三次試算表呼叫）。
 function applyBalanceDeltas_(deltas) {
-  const ids = Object.keys(deltas).filter(id => deltas[id]);
-  if (!ids.length) return [];
-  const sheet = getSheet_('accounts');
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
-  const headerRow = getActualHeaderRow_('accounts');
-  const idIdx = headerRow.indexOf('id');
-  const values = sheet.getRange(2, 1, lastRow - 1, headerRow.length).getValues();
-  const rowOf = {};
-  for (let i = 0; i < values.length; i++) rowOf[String(values[i][idIdx])] = i;
-  const touched = [];
-  const now = new Date().toISOString();
-  ids.forEach(accountId => {
-    const i = rowOf[String(accountId)];
-    if (i === undefined) return;
-    const obj = {};
-    headerRow.forEach((h, hi) => { if (h) obj[h] = normalizeCellValue_(h, values[i][hi]); });
-    obj.balance = (Number(obj.balance) || 0) + deltas[accountId];
-    obj.updatedAt = now;
-    const row = buildRowArray_('accounts', obj);
-    sheet.getRange(i + 2, 1, 1, row.length).setValues([row]);
-    touched.push(obj);
-  });
-  return touched;
+  // 帳戶餘額改成每月在網頁手動更新，記帳的新增／修改／刪除都不再自動增減
+  return [];
 }
 
 function applyBalanceEffect_(data, sign) {
@@ -544,7 +522,7 @@ function generateRecurringOrders_(month) {
       subcategory: t.subcategory || '',
       orderDate: month + '-' + dd,
       note: t.note || '',
-      payer: shared ? (t.payer || 'me') : 'me',
+      payer: shared ? (t.payer || 'partner') : 'me',
       splitMode: shared ? t.splitMode : 'personal',
       recurringId: t.id
     });
@@ -579,7 +557,7 @@ function convertTxToOrderTx_(data) {
     subcategory: data.subcategory || '',
     orderDate: data.orderDate || old.date,
     note: '',
-    payer: isShared ? (data.payer || old.payer || 'me') : 'me',
+    payer: isShared ? (data.payer || old.payer || 'partner') : 'me',
     splitMode: isShared ? splitMode : 'personal',
     recurringId: old.recurringId || '' // 保留固定支出標記，轉成待付款再付款後統計才不會變彈性
   });
@@ -1305,7 +1283,6 @@ function computeProjectClose_(project, items, opts) {
   let incomeRow = null, expenseRow = null;
   if (remaining > 0.005) {
     if (mode === 'shared') {
-      if (!opts.leftoverAccountId) throw new Error('剩餘要放進共同錢包，請選擇錢包帳戶');
       add(fundAcc, -remaining);
       add(opts.leftoverAccountId, remaining);
     } else { // pocket：錢留在自己手上，記一筆收入供統計
@@ -1328,7 +1305,6 @@ function closeProjectTx_(data) {
     leftoverAccountId: data.leftoverAccountId || '',
     reimburse: data.reimburse || {}
   };
-  if (!project.fundAccountId) throw new Error('專案沒有設定收款帳戶，請先編輯專案');
   const calc = computeProjectClose_(project, items, opts);
   const closedAt = String(normalizeCellValue_('date', data.closedAt) || '').trim() ||
     Utilities.formatDate(new Date(), getSpreadsheet_().getSpreadsheetTimeZone() || Session.getScriptTimeZone(), 'yyyy-MM-dd');
@@ -1338,11 +1314,6 @@ function closeProjectTx_(data) {
     date: closedAt, subcategory: '', toAccountId: '', payer: 'me', splitMode: 'personal',
     settled: true, recurringId: '', projectId: project.id
   }, t));
-  Object.keys(calc.byAcc).forEach(accId => {
-    const d = calc.byAcc[accId];
-    if (!d) return;
-    rows.push(makeTx({ type: 'project', category: '專案', amount: Math.abs(d), accountId: accId, payer: d > 0 ? 'in' : 'out', note: '專案「' + project.name + '」結案' }));
-  });
   // 另一半先付的明細：記成共同帳本「全額代墊、對方先付」的未結算項目（類別「代墊」不計入我的支出與預算，
   // 不動帳戶），之後到「共同帳本」跟其他款項一起結算
   items.filter(it => it.payer === 'partner').forEach(it => {
@@ -1445,7 +1416,7 @@ function moveTxToProjectTx_(data) {
     const obj = {};
     headerRow.forEach((h, hi) => { if (h) obj[h] = normalizeCellValue_(h, values[i][hi]); });
     if (obj.type !== 'expense' || obj.projectId) { skipped++; continue; }
-    const payer = obj.payer === 'partner' ? 'partner' : obj.payer === 'sister' ? 'sister' : (obj.accountId ? 'me' : 'fund');
+    const payer = obj.payer === 'partner' ? 'partner' : obj.payer === 'sister' ? 'sister' : 'me';
     const item = addRow_('projectItems', {
       projectId: project.id, date: obj.date, name: obj.note || obj.category || '',
       amount: Number(obj.amount) || 0, category: obj.category || '其他', payer: payer,
