@@ -1915,7 +1915,9 @@ async function apiPost(action, sheet, data){
 // （不用等網路），畫面幾乎是「秒開」；同時背景仍然會照原本的邏輯跟後端要
 // 最新資料，等回來後悄悄更新畫面並覆蓋快取，不會讓使用者一直看到舊資料。
 function cacheKey_(){ return 'fin_cache_v2_' + (cfg.url || 'default'); }
+let skipCacheSave_ = false;
 function saveStateCache_(){
+  if(skipCacheSave_) return;
   try{
     const payload = {
       accounts: state.accounts,
@@ -2565,13 +2567,14 @@ $('#tileBody').addEventListener('input', e => {
 });
 
 $('#reloadAllBtn').addEventListener('click', async () => {
+  if(syncQueue_.length){ alert('還有記帳尚未同步，請等同步完成再按。'); return; }
   try{
-    await runBusy(async () => {
-      await loadFullTransactions_(true);
-      await loadAll(); // 類別、模板、待付款一起更新
-    }, '重新下載中…');
-    renderAll();
-    alert('已重新下載試算表的資料。');
+    await runBusy(() => apiGet('transactions'), '重新下載中…'); // 先確認連得上，才清掉舊資料
+    skipCacheSave_ = true; // 避免重新整理前又把舊資料存回去
+    clearTimeout(saveCacheTimer_);
+    localStorage.removeItem(cacheKey_());
+    localStorage.removeItem(fullSyncedKey_());
+    location.reload(); // 密碼不受影響
   }catch(err){ alert('重新下載失敗：' + err.message); }
 });
 
