@@ -857,7 +857,14 @@
   .tile small.up{color:var(--green);} .tile small.down{color:var(--red);}
   .tile.changed{border-color:var(--gold);background:var(--gold-soft);}
   .tile-sums{font-size:11.5px;color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:4px 12px;}
-  #tileBody input[data-bal]{width:100%;font-size:24px;text-align:right;margin:8px 0;}
+  #balRows.tile-grid:not(:empty){background:none;border:0;border-radius:0;padding:0;margin:12px 0 8px;}
+  .acc-tile{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:8px 6px;background:var(--card);border:1px solid var(--paper-line);border-radius:var(--radius-sm);cursor:pointer;}
+  .acc-tile.changed{border-color:var(--gold);background:var(--gold-soft);}
+  .acc-tile .tile-name{background:none;border:0;border-radius:0;padding:0;min-height:22px;width:100%;}
+  .acc-tile input{width:100%;min-width:0;min-height:36px;padding:4px;text-align:center;font-family:'Roboto Slab',serif;font-weight:700;border-radius:8px;}
+  .acc-tile small{font-size:10.5px;color:var(--ink-soft);}
+  .acc-tile small.up{color:var(--green);} .acc-tile small.down{color:var(--red);}
+  .bal-savebar button:disabled{opacity:.45;cursor:default;}
   #accountDetails.editing{bottom:auto;top:8vh;max-height:80vh;}
 </style>
 </head>
@@ -2463,20 +2470,22 @@ function renderDashboard(){
   updateBalBar_();
 
   const box = $('#balRows');
+  if(box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // 正在打字，不重畫
   box.className = 'tile-grid';
   if(!state.accounts.length){ box.innerHTML = `<div class="empty">還沒有帳戶，按下面的「新增帳戶」。</div>`; return; }
-  const sorted = sortAccountsForSelect(state.accounts);
-  const sums = sortAccountTypeEntries([...new Set(sorted.map(a => a.type))]).map(type =>
-    `<span>${escapeHtml(type)} $${fmt(sorted.filter(a => a.type === type).reduce((s,a) => s + shown(a), 0))}</span>`).join('');
-  box.innerHTML = sorted.map(a => {
-    const d = balHasPrev_(a) ? shown(a) - Number(a.prevBalance) : 0;
-    const moved = Math.abs(d) >= 0.005;
-    return `<button type="button" class="tile${balDraft.has(a.id) ? ' changed' : ''}" data-acc="${a.id}">
-      <span class="tile-name">${escapeHtml(a.name)}</span>
-      <span class="tile-val">$${fmt(shown(a))}</span>
-      <small class="${moved ? (d > 0 ? 'up' : 'down') : ''}">${moved ? balDeltaText_(d) : escapeHtml(a.type)}</small>
-    </button>`;
-  }).join('') + `<div class="tile-sums">${sums}</div>`;
+  // 依已儲存的餘額排序（打字中不會跳位），0 元排最後
+  const sorted = sortAccountsForSelect(state.accounts).sort((a,b) => (balValue_(a) === 0) - (balValue_(b) === 0) || balValue_(b) - balValue_(a));
+  box.innerHTML = sorted.map(a => `<div class="acc-tile${balDraft.has(a.id) ? ' changed' : ''}" data-acc="${a.id}">
+      <button type="button" class="tile-name" aria-label="${escapeHtml(a.name)} 帳戶設定">${escapeHtml(a.name)}</button>
+      <input type="text" inputmode="decimal" autocomplete="off" data-bal="${a.id}" aria-label="${escapeHtml(a.name)} 餘額" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : fmt(balValue_(a)))}">
+      <small>${escapeHtml(a.type)}</small>
+      ${balDeltaHtml_(a, shown(a))}
+    </div>`).join('') + `<div class="tile-sums">${balSums_()}</div>`;
+}
+function balSums_(){
+  const value = a => { const v = balDraft.has(a.id) ? balParse_(balDraft.get(a.id)) : NaN; return isFinite(v) ? v : balValue_(a); };
+  return sortAccountTypeEntries([...new Set(state.accounts.map(a => a.type))]).map(type =>
+    `<span>${escapeHtml(type)} $${fmt(state.accounts.filter(a => a.type === type).reduce((s,a) => s + value(a), 0))}</span>`).join('');
 }
 function balDeltaHtml_(a, value){
   const d = balHasPrev_(a) ? value - Number(a.prevBalance) : 0;
@@ -2489,9 +2498,10 @@ function updateBalBar_(){
   const changed = balDraft.size;
   const status = $('#balStatus');
   status.textContent = state.accounts.length && due ? '本月未更新' : '';
-  $('#balBar').style.display = (state.accounts.length && (changed || due)) ? '' : 'none';
+  $('#balBar').style.display = state.accounts.length ? '' : 'none';
   $('#balResetBtn').style.display = changed ? '' : 'none';
-  $('#balSaveBtn').textContent = changed ? `儲存（改了 ${changed} 個帳戶）` : '金額都沒變，確認本月餘額';
+  $('#balSaveBtn').disabled = !changed && !due;
+  $('#balSaveBtn').textContent = changed ? `儲存更新（改了 ${changed} 個帳戶）` : due ? '金額都沒變，確認本月餘額' : '儲存更新';
 }
 // ---------- 彈跳視窗（帳戶／支出排行／依類別共用） ----------
 let tileKey_ = null; // { type:'acc'|'rank'|'cat', id }
@@ -2508,53 +2518,42 @@ function closeTile_(){
   $('#tileBackdrop').classList.remove('show');
   document.body.classList.remove('orders-modal-open');
 }
-function openAccountTile_(id){
-  const a = state.accounts.find(x => x.id === id);
-  if(!a) return;
-  const value = balDraft.has(id) ? balDraft.get(id) : String(balValue_(a));
-  const typed = balParse_(value);
-  const est = estimateAccountNextInterest_(a);
-  openTile_('acc', id, a.name, `<div class="item-note">${escapeHtml(a.type)}${est > 0 ? `・下次利息約 $${fmt(est)}` : ''}</div>
-    <input type="text" inputmode="decimal" autocomplete="off" data-bal="${id}" aria-label="餘額" value="${escapeHtml(value)}">
-    ${balDeltaHtml_(a, isFinite(typed) ? typed : balValue_(a))}
-    <p class="hint">改完所有帳戶後，回總覽按「儲存」才會寫入。</p>
-    <div class="form-actions">
-      <button type="button" class="primary" data-act="next">下一個帳戶</button>
-      <button type="button" data-act="done">完成</button>
-      <button type="button" data-act="edit">帳戶設定</button>
-    </div>`);
-  const input = $('#tileBody input');
-  input.focus(); input.select();
-}
-function nextAccountTile_(){
-  const list = sortAccountsForSelect(state.accounts);
-  const next = list[list.findIndex(a => a.id === tileKey_.id) + 1];
-  if(next) openAccountTile_(next.id); else closeTile_();
-}
 $('#balRows').addEventListener('click', e => {
-  const btn = e.target.closest('[data-acc]');
-  if(btn) openAccountTile_(btn.dataset.acc);
+  if(e.target.tagName === 'INPUT') return;
+  const tile = e.target.closest('[data-acc]');
+  if(tile) editAccount(tile.dataset.acc);
 });
-$('#tileBody').addEventListener('input', e => {
+$('#balRows').addEventListener('focusin', e => {
+  const el = e.target;
+  if(!el.dataset.bal) return;
+  el.value = el.value.replace(/,/g, '');
+  setTimeout(() => el.select(), 0);
+});
+$('#balRows').addEventListener('input', e => {
   const el = e.target;
   const a = state.accounts.find(x => x.id === el.dataset.bal);
   if(!a) return;
   if(balParse_(el.value) === balValue_(a)) balDraft.delete(a.id);
   else balDraft.set(a.id, el.value);
-  renderDashboard();
+  el.closest('.acc-tile').classList.toggle('changed', balDraft.has(a.id));
+  renderDashboard(); // 只更新合計與儲存列
   const typed = balParse_(el.value);
-  const deltaEl = $('#tileBody [data-delta]');
-  if(deltaEl) deltaEl.outerHTML = balDeltaHtml_(a, isFinite(typed) ? typed : balValue_(a));
+  el.parentElement.querySelector('[data-delta]').outerHTML = balDeltaHtml_(a, isFinite(typed) ? typed : balValue_(a));
+  $('#balRows .tile-sums').innerHTML = balSums_();
 });
-$('#tileBody').addEventListener('keydown', e => {
-  if(e.key === 'Enter' && e.target.dataset.bal){ e.preventDefault(); nextAccountTile_(); }
+$('#balRows').addEventListener('focusout', e => {
+  const v = e.target.dataset.bal ? balParse_(e.target.value) : NaN;
+  if(isFinite(v)) e.target.value = fmt(v);
+});
+$('#balRows').addEventListener('keydown', e => {
+  if(e.key !== 'Enter' || !e.target.dataset.bal) return;
+  e.preventDefault();
+  const all = $$('#balRows input[data-bal]');
+  const next = all[all.indexOf(e.target) + 1];
+  if(next) next.focus(); else e.target.blur();
 });
 $('#tileBody').addEventListener('click', e => {
   if(tileKey_ && tileKey_.type === 'cat'){ handleCatClick_(e); return; }
-  const act = e.target.dataset.act;
-  if(act === 'next') nextAccountTile_();
-  else if(act === 'done') closeTile_();
-  else if(act === 'edit'){ const id = tileKey_.id; closeTile_(); editAccount(id); }
 });
 $('#tileClose').addEventListener('click', closeTile_);
 $('#tileBackdrop').addEventListener('click', e => { if(e.target.id === 'tileBackdrop') closeTile_(); });
@@ -4913,7 +4912,7 @@ window.editAccount = id => {
   const a = state.accounts.find(x => x.id === id);
   if(!a) return;
   $('#accId').value=a.id; $('#accName').value=a.name; $('#accType').value=a.type;
-  $('#accBalance').value=a.balance; $('#accRate').value=a.interestRate || '';
+  $('#accBalance').value = balDraft.has(a.id) && isFinite(balParse_(balDraft.get(a.id))) ? balParse_(balDraft.get(a.id)) : a.balance; $('#accRate').value=a.interestRate || '';
   $('#accCap').value=a.interestCap || ''; $('#accNormalRate').value=a.normalRate || '';
   $('#accInterestFreq').value = a.interestFreqMonths || '1';
   $('#accNote').value=a.note || '';
