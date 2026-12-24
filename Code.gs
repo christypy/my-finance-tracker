@@ -1,4 +1,4 @@
-const BACKEND_VERSION_ = '2026-12-24-dashboard';
+const BACKEND_VERSION_ = '2026-12-24-compare';
 
 const ADVANCE_CATEGORY_NAME_ = '代墊';
 
@@ -15,7 +15,7 @@ const SHEET_NAMES = {
 
 const SHEET_HEADERS = {
   
-  accounts: ['id', 'name', 'type', 'balance', 'interestRate', 'note', 'updatedAt', 'favorite', 'interestCap', 'normalRate', 'interestFreqMonths'],
+  accounts: ['id', 'name', 'type', 'balance', 'interestRate', 'note', 'updatedAt', 'favorite', 'interestCap', 'normalRate', 'interestFreqMonths', 'prevBalance', 'balanceAt'],
   liabilities: ['id', 'name', 'amount', 'dueDate', 'paid', 'note', 'updatedAt'],
   
   transactions: ['id', 'date', 'type', 'category', 'amount', 'accountId', 'note', 'updatedAt', 'payer', 'splitMode', 'settled', 'recurringId', 'subcategory', 'toAccountId', 'cashFunded', 'projectId'],
@@ -349,6 +349,14 @@ function setBalances_(items) {
   const idIdx = headerRow.indexOf('id');
   const balIdx = headerRow.indexOf('balance');
   const atIdx = headerRow.indexOf('updatedAt');
+  const prevIdx = headerRow.indexOf('prevBalance');
+  const balAtIdx = headerRow.indexOf('balanceAt');
+  const tz = getSpreadsheet_().getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+  const monthOf = v => {
+    const d = v ? new Date(v) : null;
+    return d && !isNaN(d.getTime()) ? Utilities.formatDate(d, tz, 'yyyy-MM') : '';
+  };
+  const thisMonth = monthOf(new Date());
   const range = sheet.getRange(2, 1, lastRow - 1, headerRow.length);
   const values = range.getValues();
   const wanted = {};
@@ -360,8 +368,12 @@ function setBalances_(items) {
   values.forEach(row => {
     const id = String(row[idIdx]);
     if (!Object.prototype.hasOwnProperty.call(wanted, id)) return;
+    // 跨月第一次儲存（或還沒有比較值）才把舊餘額記成「上次」
+    const newMonth = monthOf(row[balAtIdx] || row[atIdx]) !== thisMonth;
+    if (newMonth || row[prevIdx] === '' || row[prevIdx] === null) row[prevIdx] = Number(row[balIdx]) || 0;
     row[balIdx] = wanted[id];
     row[atIdx] = now;
+    row[balAtIdx] = now;
     const obj = {};
     headerRow.forEach((h, i) => { if (h) obj[h] = normalizeCellValue_(h, row[i]); });
     touched.push(obj);

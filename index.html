@@ -824,15 +824,26 @@
   .type-toggle button.transfer, #trQuickInterestBtn, #accFavFilterBar, #accBulkBar, .acc-select-cb, .acc-col-right,
   #accFavoriteRow{ display:none !important; }
   .secret-input{ -webkit-text-security:disc; }
-  .bal-status{ font-size:13px; color:var(--ink-soft); margin:0 2px 10px; }
-  .bal-status.due{ color:var(--red); font-weight:700; }
-  .bal-group{ background:var(--card); border:1px solid var(--paper-line); border-radius:var(--radius); padding:4px 12px; margin-bottom:12px; }
-  .bal-group-head{ display:flex; justify-content:space-between; padding:9px 0; font-size:13px; color:var(--ink-soft); font-weight:700; }
-  .bal-row{ display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--paper-line); }
-  .bal-name{ flex:1; min-width:0; text-align:left; background:none; border:none; border-radius:0; padding:4px 0; min-height:44px; font-size:15px; color:var(--ink); overflow-wrap:anywhere; box-shadow:none; }
-  .bal-name small{ display:block; font-size:11.5px; color:var(--ink-soft); font-weight:400; }
-  .bal-row input{ width:136px; flex:none; text-align:right; margin:0; font-size:17px; font-family:'Roboto Slab', serif; }
-  .bal-row input.changed{ border-color:var(--gold); background:var(--gold-soft); }
+  .net-hero.compact{ padding:12px 14px; margin-bottom:10px; }
+  .net-hero.compact .value{ font-size:28px; margin-top:0; }
+  .net-hero.compact .sub{ margin-top:6px; }
+  .net-hero .delta{ font-size:13px; color:#fff; }
+  #balStatus:not(:empty){ margin-left:6px; padding:1px 7px; border-radius:99px; background:#fff; color:var(--red); font-weight:700; }
+  #balRows:not(:empty){ background:var(--card); border:1px solid var(--paper-line); border-radius:var(--radius); padding:0 10px; margin-bottom:8px; }
+  .bal-group + .bal-group{ border-top:2px solid var(--paper-line); }
+  .bal-group-head{ display:flex; justify-content:space-between; padding:6px 0 2px; font-size:11.5px; color:var(--ink-soft); font-weight:700; }
+  .bal-row{ display:flex; align-items:center; gap:8px; padding:4px 0; border-top:1px solid var(--paper-line); }
+  .bal-group > .bal-row:first-child{ border-top:none; }
+  .bal-name{ flex:1; min-width:0; text-align:left; background:none; border:none; border-radius:0; padding:0; min-height:38px; font-size:14px; line-height:1.35; color:var(--ink); overflow-wrap:anywhere; box-shadow:none; }
+  .bal-name small{ display:block; font-size:11px; color:var(--ink-soft); font-weight:400; }
+  .bal-amt{ flex:none; text-align:right; }
+  .bal-amt input{ width:118px; min-height:36px; padding:4px 8px; text-align:right; margin:0; font-size:16px; font-family:'Roboto Slab', serif; }
+  .bal-amt input.changed{ border-color:var(--gold); background:var(--gold-soft); }
+  .bal-delta{ display:block; font-size:11px; line-height:1.4; padding-right:9px; }
+  .bal-delta.up{ color:var(--green); }
+  .bal-delta.down{ color:var(--red); }
+  #accountDetails > summary{ background:none; color:var(--ink-soft); border:1px dashed var(--paper-line); box-shadow:none; min-height:0; padding:8px; font-size:13px; }
+  #accountDetails[open] > summary{ background:var(--ink); color:#fff; }
   .bal-savebar{ position:sticky; bottom:calc(var(--nav-h) + 8px); z-index:20; display:flex; gap:8px; padding:10px; margin-bottom:12px; background:var(--card); border:1px solid var(--paper-line); border-radius:var(--radius); box-shadow:0 8px 24px rgba(58,43,18,.18); }
   .bal-savebar .primary{ flex:1; }
 </style>
@@ -847,17 +858,16 @@
 
     <!-- 總覽（含帳戶管理） -->
     <div class="view" id="view-dashboard">
-      <h2>總覽</h2>
-      <div class="net-hero">
-        <div class="label">淨資產</div>
+      <div class="net-hero compact">
+        <div class="label">淨資產 <span id="balStatus"></span></div>
         <div class="value" id="netHeroValue">$0</div>
+        <div class="delta" id="netHeroDelta"></div>
         <div class="sub">
           <div>資產<b id="netHeroAssets">$0</b></div>
-          <div>未繳負債<b id="netHeroDebt">$0</b></div>
-          <div id="netHeroInterestWrap">預估下期利息<b id="netHeroInterest">$0</b></div>
+          <div id="netHeroDebtWrap">未繳負債<b id="netHeroDebt">$0</b></div>
+          <div id="netHeroInterestWrap">下次利息約<b id="netHeroInterest">$0</b></div>
         </div>
       </div>
-      <p class="bal-status" id="balStatus"></p>
       <div id="balRows"></div>
       <div class="bal-savebar" id="balBar" style="display:none;">
         <button type="button" id="balResetBtn">還原</button>
@@ -1636,7 +1646,7 @@ try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persis
 // 目前開啟的網頁是不是最新版本、跟後端 Apps Script 版本是否一致。
 // 2026-09-15-2：移除獨立的「利息紀錄」分頁，整合進「記帳」——利息／股息現在
 // 就是一筆收入記帳（見 #trQuickInterestBtn），不再有專屬的 InterestRecords 表。
-const FRONTEND_VERSION = '2026-12-24-dashboard';
+const FRONTEND_VERSION = '2026-12-24-compare';
 $('#verFrontend').textContent = FRONTEND_VERSION;
 // 記住最近一次從後端拿到的版本號，用來跟前端版本比對，
 // 提醒「忘記在 Apps Script 部署新版本」這種最常見的連線失敗原因。
@@ -2398,10 +2408,24 @@ function balParse_(text){
   const s = String(text).normalize('NFKC').replace(/[,\s$]/g, '');
   return s === '' ? NaN : Number(s);
 }
+function balMonth_(a){
+  const at = a.balanceAt || a.updatedAt;
+  return at ? localDateStr_(new Date(at)).slice(0,7) : '';
+}
 function balDueAccounts_(){
   const month = todayStr_().slice(0,7);
-  return state.accounts.filter(a => !a.updatedAt || localDateStr_(new Date(a.updatedAt)).slice(0,7) !== month);
+  return state.accounts.filter(a => balMonth_(a) !== month);
 }
+function balHasPrev_(a){ return a.prevBalance !== undefined && a.prevBalance !== null && a.prevBalance !== ''; }
+// 「上次」＝上一次月份的餘額：跨月第一次儲存才換基準，同一個月改錯字不會洗掉比較值（後端 setBalances_ 規則相同）
+function balWithHistory_(a, balance, now){
+  const newMonth = balMonth_(a) !== todayStr_().slice(0,7);
+  return Object.assign({}, a, {
+    balance, updatedAt: now, balanceAt: now,
+    prevBalance: (newMonth || !balHasPrev_(a)) ? balValue_(a) : a.prevBalance
+  });
+}
+function balDeltaText_(d){ return `${d > 0 ? '▲' : '▼'} $${fmt(Math.abs(d))}`; }
 function balValue_(a){ return Number(a.balance) || 0; }
 
 function renderDashboard(){
@@ -2413,8 +2437,12 @@ function renderDashboard(){
   $('#netHeroValue').textContent = '$' + fmt(totalAssets - totalDebt);
   $('#netHeroAssets').textContent = '$' + fmt(totalAssets);
   $('#netHeroDebt').textContent = '$' + fmt(totalDebt);
+  $('#netHeroDebtWrap').style.display = totalDebt > 0 ? '' : 'none';
   $('#netHeroInterest').textContent = '$' + fmt(interest);
   $('#netHeroInterestWrap').style.display = interest > 0 ? '' : 'none';
+  const compared = state.accounts.filter(balHasPrev_);
+  const change = compared.reduce((s,a) => s + shown(a) - Number(a.prevBalance), 0);
+  $('#netHeroDelta').textContent = !compared.length ? '' : Math.abs(change) < 0.005 ? '資產與上次相同' : `資產較上次 ${balDeltaText_(change)}`;
   updateBalBar_();
 
   const box = $('#balRows');
@@ -2423,24 +2451,30 @@ function renderDashboard(){
   const groups = {};
   sortAccountsForSelect(state.accounts).forEach(a => (groups[a.type] = groups[a.type] || []).push(a));
   box.innerHTML = sortAccountTypeEntries(Object.keys(groups)).map(type => `<div class="bal-group">
-    <div class="bal-group-head"><span>${escapeHtml(type)}</span><span data-sum="${escapeHtml(type)}">$${fmt(groups[type].reduce((s,a) => s + shown(a), 0))}</span></div>
+    ${groups[type].length > 1 ? `<div class="bal-group-head"><span>${escapeHtml(type)}</span><span data-sum="${escapeHtml(type)}">$${fmt(groups[type].reduce((s,a) => s + shown(a), 0))}</span></div>` : ''}
     ${groups[type].map(a => {
       const est = estimateAccountNextInterest_(a);
-      const sub = [a.note ? escapeHtml(a.note) : '', a.interestRate ? `年利率 ${Number(a.interestRate)}%・下期約 $${fmt(est)}` : ''].filter(Boolean).join('　');
       return `<div class="bal-row">
-        <button type="button" class="bal-name" data-edit="${a.id}" aria-label="編輯 ${escapeHtml(a.name)}">${escapeHtml(a.name)} ›${sub ? `<small>${sub}</small>` : ''}</button>
-        <input type="text" inputmode="decimal" autocomplete="off" data-bal="${a.id}" class="${balDraft.has(a.id) ? 'changed' : ''}" aria-label="${escapeHtml(a.name)} 餘額" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : fmt(balValue_(a)))}">
+        <button type="button" class="bal-name" data-edit="${a.id}" aria-label="編輯 ${escapeHtml(a.name)}">${escapeHtml(a.name)}${est > 0 ? `<small>下次利息約 $${fmt(est)}</small>` : ''}</button>
+        <div class="bal-amt">
+          <input type="text" inputmode="decimal" autocomplete="off" data-bal="${a.id}" class="${balDraft.has(a.id) ? 'changed' : ''}" aria-label="${escapeHtml(a.name)} 餘額" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : fmt(balValue_(a)))}">
+          ${balDeltaHtml_(a, shown(a))}
+        </div>
       </div>`;
     }).join('')}
   </div>`).join('');
+}
+function balDeltaHtml_(a, value){
+  const d = balHasPrev_(a) ? value - Number(a.prevBalance) : 0;
+  const show = Math.abs(d) >= 0.005;
+  return `<span class="bal-delta ${d > 0 ? 'up' : 'down'}" data-delta="${a.id}"${show ? '' : ' style="display:none;"'}>${show ? balDeltaText_(d) : ''}</span>`;
 }
 // 下方儲存列：有改數字就顯示「儲存」，沒改但本月還沒確認就顯示「確認本月餘額」
 function updateBalBar_(){
   const due = balDueAccounts_().length;
   const changed = balDraft.size;
   const status = $('#balStatus');
-  status.textContent = !state.accounts.length ? '' : due ? `本月還沒更新。點金額直接改，改完按儲存。` : '本月餘額已更新。要修改就直接點金額。';
-  status.classList.toggle('due', due > 0);
+  status.textContent = state.accounts.length && due ? '本月未更新' : '';
   $('#balBar').style.display = (state.accounts.length && (changed || due)) ? '' : 'none';
   $('#balResetBtn').style.display = changed ? '' : 'none';
   $('#balSaveBtn').textContent = changed ? `儲存（改了 ${changed} 個帳戶）` : '金額都沒變，確認本月餘額';
@@ -2459,6 +2493,9 @@ $('#balRows').addEventListener('input', e => {
   else balDraft.set(a.id, el.value);
   el.classList.toggle('changed', balDraft.has(a.id));
   renderDashboard();
+  const typed = balParse_(el.value);
+  const deltaEl = el.parentElement.querySelector('[data-delta]');
+  if(deltaEl) deltaEl.outerHTML = balDeltaHtml_(a, isFinite(typed) ? typed : balValue_(a));
   const same = state.accounts.filter(x => x.type === a.type);
   const sumEl = $$('#balRows [data-sum]').find(x => x.dataset.sum === a.type);
   if(sumEl) sumEl.textContent = '$' + fmt(same.reduce((s,x) => { const v = balDraft.has(x.id) ? balParse_(balDraft.get(x.id)) : NaN; return s + (isFinite(v) ? v : balValue_(x)); }, 0));
@@ -2489,7 +2526,7 @@ $('#balSaveBtn').addEventListener('click', () => {
   const items = state.accounts.map(a => ({ id: a.id, balance: balDraft.has(a.id) ? balParse_(balDraft.get(a.id)) : balValue_(a) }));
   items.forEach(it => {
     const a = state.accounts.find(x => x.id === it.id);
-    upsertLocal('accounts', Object.assign({}, a, { balance: it.balance, updatedAt: now }));
+    upsertLocal('accounts', balWithHistory_(a, it.balance, now));
   });
   balDraft.clear();
   if(document.activeElement) document.activeElement.blur();
@@ -4817,8 +4854,13 @@ $('#accountForm').addEventListener('submit', async e => {
   try{
     await runBusy(async () => {
       let saved;
-      if(data.id) saved = await apiPost('update','accounts',data);
-      else { delete data.id; saved = await apiPost('add','accounts',data); }
+      const old = data.id && state.accounts.find(x => x.id === data.id);
+      if(old){
+        // 表單沒有的欄位要沿用，不然會被清空
+        const base = data.balance === balValue_(old) ? old : balWithHistory_(old, data.balance, new Date().toISOString());
+        saved = await apiPost('update','accounts',Object.assign({}, base, data));
+      }
+      else { delete data.id; data.balanceAt = new Date().toISOString(); saved = await apiPost('add','accounts',data); }
       upsertLocal('accounts', saved);
       balDraft.delete(saved.id);
       resetAccountForm();
