@@ -888,6 +888,7 @@
           <div id="netHeroInterestWrap">下次利息約<b id="netHeroInterest">$0</b></div>
         </div>
       </div>
+      <button type="button" class="primary-outline" id="recBtn" style="width:100%;margin-top:4px;">💡 推薦存款分配</button>
       <div id="balRows"></div>
       <div class="bal-savebar" id="balBar" style="display:none;">
         <button type="button" id="balResetBtn">還原</button>
@@ -2511,6 +2512,57 @@ function updateBalBar_(){
   $('#balSaveBtn').disabled = !changed && !due;
   $('#balSaveBtn').textContent = changed ? `儲存更新（改了 ${changed} 個帳戶）` : due ? '金額都沒變，確認本月餘額' : '儲存更新';
 }
+// ---------- 推薦存款分配：每個銀行帳戶拆成「上限內／超過上限」兩段，利率高的先放滿 ----------
+function recommendDeposit_(accounts, total){
+  const segs = [];
+  accounts.forEach(a => {
+    const rate = Number(a.interestRate) || 0, cap = Number(a.interestCap) || 0;
+    segs.push({ a, rate, room: cap > 0 ? cap : Infinity });
+    if(cap > 0) segs.push({ a, rate: Number(a.normalRate) || 0, room: Infinity });
+  });
+  // 利率相同時優先留在目前錢比較多的帳戶，減少轉帳
+  segs.sort((x,y) => y.rate - x.rate || balValue_(y.a) - balValue_(x.a));
+  const plan = new Map(accounts.map(a => [a.id, 0]));
+  let left = Math.round(total * 100) / 100, yearly = 0;
+  segs.forEach(g => {
+    const put = Math.min(left, g.room);
+    if(put <= 0) return;
+    plan.set(g.a.id, plan.get(g.a.id) + put);
+    yearly += put * g.rate / 100;
+    left -= put;
+  });
+  return { plan, yearly };
+}
+function recResultHtml_(total){
+  const banks = state.accounts.filter(a => a.type === '銀行');
+  if(!banks.some(a => Number(a.interestRate) > 0)) return `<div class="empty">請先點銀行帳戶，填入年利率（有優惠上限的也填上限）。</div>`;
+  if(!(total > 0)) return `<div class="empty">請輸入要分配的金額。</div>`;
+  const now = banks.reduce((s,a) => s + estimateAccountNextInterest_(a) * 12 / accountInterestFreqMonths_(a), 0);
+  const current = banks.reduce((s,a) => s + balValue_(a), 0);
+  const { plan, yearly } = recommendDeposit_(banks, total);
+  const rows = banks.filter(a => plan.get(a.id) > 0 || balValue_(a) > 0).sort((a,b) => plan.get(b.id) - plan.get(a.id)).map(a => {
+    const to = plan.get(a.id), d = to - balValue_(a), cap = Number(a.interestCap) || 0;
+    const rate = `${Number(a.interestRate) || 0}%${cap > 0 ? `（上限 $${fmt(cap)}，超過 ${Number(a.normalRate) || 0}%）` : ''}`;
+    return `<div class="proj-item-row"><div><div>${escapeHtml(a.name)}</div><div class="sub">${rate}</div></div>
+      <div style="text-align:right;white-space:nowrap;"><b>$${fmt(to)}</b><div class="sub">${Math.abs(d) < 0.5 ? '不用動' : (d > 0 ? '轉入 $' : '轉出 $') + fmt(Math.abs(d))}</div></div></div>`;
+  }).join('');
+  const gain = Math.abs(total - current) < 0.5 ? `，比現在${yearly - now >= 0 ? '多' : '少'} <b>$${fmt(Math.abs(yearly - now))}</b>` : '';
+  const missing = banks.filter(a => !(Number(a.interestRate) > 0)).map(a => escapeHtml(a.name));
+  return `<div class="proj-preview">目前一年約 <b>$${fmt(now)}</b><br>照下面分配一年約 <b>$${fmt(yearly)}</b>（月均 $${fmt(yearly / 12)}）${gain}</div>
+    <div class="proj-items">${rows}</div>
+    ${missing.length ? `<p class="hint">未填利率、以 0% 計算：${missing.join('、')}</p>` : ''}
+    <p class="hint">依你填的利率試算，未考慮活動期限、任務條件、轉帳手續費。轉帳前請向銀行確認。</p>`;
+}
+$('#recBtn').addEventListener('click', () => {
+  const total = Math.round(state.accounts.filter(a => a.type === '銀行').reduce((s,a) => s + Math.max(0, balValue_(a)), 0) * 100) / 100;
+  openTile_('rec', '', '推薦存款分配', `<label class="item-note">要分配的金額（要留生活費可以改小）
+    <input type="number" id="recAmt" inputmode="decimal" min="0" value="${total}" style="width:100%;margin:4px 0 10px;"></label>
+    <div id="recResult">${recResultHtml_(total)}</div>`);
+});
+$('#tileBody').addEventListener('input', e => {
+  if(e.target.id === 'recAmt') $('#recResult').innerHTML = recResultHtml_(Number(e.target.value));
+});
+
 // ---------- 彈跳視窗（帳戶／支出排行／依類別共用） ----------
 let tileKey_ = null; // { type:'acc'|'rank'|'cat', id }
 let catCards_ = [];
