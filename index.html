@@ -1652,7 +1652,7 @@ try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persis
 // 目前開啟的網頁是不是最新版本、跟後端 Apps Script 版本是否一致。
 // 2026-09-15-2：移除獨立的「利息紀錄」分頁，整合進「記帳」——利息／股息現在
 // 就是一筆收入記帳（見 #trQuickInterestBtn），不再有專屬的 InterestRecords 表。
-const FRONTEND_VERSION = '2026-12-23-simple';
+const FRONTEND_VERSION = '2026-12-24-balances';
 $('#verFrontend').textContent = FRONTEND_VERSION;
 // 記住最近一次從後端拿到的版本號，用來跟前端版本比對，
 // 提醒「忘記在 Apps Script 部署新版本」這種最常見的連線失敗原因。
@@ -2447,21 +2447,23 @@ function renderBalanceBox_(){
     <input type="number" step="0.01" inputmode="decimal" data-bal="${a.id}" value="${escapeHtml(balDraft.has(a.id) ? balDraft.get(a.id) : (Number(a.balance) || 0))}"></label>`).join('');
 }
 $('#balRows').addEventListener('input', e => { if(e.target.dataset.bal) balDraft.set(e.target.dataset.bal, e.target.value); });
-$('#balSaveBtn').addEventListener('click', async () => {
+$('#balSaveBtn').addEventListener('click', () => {
   const inputs = $$('#balRows input[data-bal]');
   if(inputs.some(i => i.value.trim() === '' || !isFinite(Number(i.value)))){ alert('有帳戶金額空白或格式不對。'); return; }
-  try{
-    await runBusy(async () => {
-      for(const i of inputs){
-        const a = state.accounts.find(x => x.id === i.dataset.bal);
-        if(!a) continue;
-        const saved = await apiPost('update','accounts',{ ...a, balance: Number(i.value) });
-        upsertLocal('accounts', saved);
-        balDraft.delete(a.id);
-      }
-      renderAll();
-    }, '更新餘額中…');
-  }catch(err){ alert('更新失敗：' + err.message + '\n已經存好的帳戶不受影響，可以再按一次。'); }
+  const now = new Date().toISOString();
+  const items = [];
+  inputs.forEach(i => {
+    const a = state.accounts.find(x => x.id === i.dataset.bal);
+    if(!a) return;
+    items.push({ id: a.id, balance: Number(i.value) });
+    upsertLocal('accounts', Object.assign({}, a, { balance: Number(i.value), updatedAt: now }));
+  });
+  balDraft.clear();
+  document.activeElement.blur();
+  // 畫面先更新，所有帳戶合成一次請求在背景送出（斷線會自動重試）
+  renderAll();
+  renderDashboard();
+  enqueueOp_('setBalances', { items });
 });
 
 function renderDashboard(){

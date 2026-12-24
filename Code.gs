@@ -1,4 +1,4 @@
-const BACKEND_VERSION_ = '2026-12-23-simple';
+const BACKEND_VERSION_ = '2026-12-24-balances';
 
 const ADVANCE_CATEGORY_NAME_ = '代墊';
 
@@ -338,6 +338,36 @@ function accumulateBalanceDelta_(data, sign, deltas) {
 function applyBalanceDeltas_(deltas) {
   // 帳戶餘額改成每月在網頁手動更新，記帳的新增／修改／刪除都不再自動增減
   return [];
+}
+
+// 每月更新餘額：整張帳戶表讀一次、寫一次，不管幾個帳戶都只要一個請求
+function setBalances_(items) {
+  const sheet = getSheet_('accounts');
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { accounts: [] };
+  const headerRow = getActualHeaderRow_('accounts');
+  const idIdx = headerRow.indexOf('id');
+  const balIdx = headerRow.indexOf('balance');
+  const atIdx = headerRow.indexOf('updatedAt');
+  const range = sheet.getRange(2, 1, lastRow - 1, headerRow.length);
+  const values = range.getValues();
+  const wanted = {};
+  (items || []).forEach(it => {
+    if (it && it.id && isFinite(Number(it.balance))) wanted[String(it.id)] = Number(it.balance);
+  });
+  const now = new Date().toISOString();
+  const touched = [];
+  values.forEach(row => {
+    const id = String(row[idIdx]);
+    if (!Object.prototype.hasOwnProperty.call(wanted, id)) return;
+    row[balIdx] = wanted[id];
+    row[atIdx] = now;
+    const obj = {};
+    headerRow.forEach((h, i) => { if (h) obj[h] = normalizeCellValue_(h, row[i]); });
+    touched.push(obj);
+  });
+  if (touched.length) range.setValues(values);
+  return { accounts: touched };
 }
 
 function applyBalanceEffect_(data, sign) {
@@ -1498,6 +1528,7 @@ function doPost(e) {
     try {
       const action = body.action;
 
+      if (action === 'setBalances') return jsonOut_({ ok: true, data: setBalances_(body.data && body.data.items) });
       if (action === 'addTransactionTx') return jsonOut_({ ok: true, data: addTransactionTx_(body.data) });
       if (action === 'payOrderTx') return jsonOut_({ ok: true, data: payOrderTx_(body.data) });
       if (action === 'generateRecurringOrders') return jsonOut_({ ok: true, data: generateRecurringOrders_(body.data && body.data.month) });
