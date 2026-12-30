@@ -6199,6 +6199,8 @@ function reconBalance_(groups, repays){
   const appEff = t => (t.payer === 'me' ? -1 : 1) * ledgerOwed(t);
   const lineEff = (l, me) => l.mine - (l.payer === me ? l.amount : 0);
   const names = [...new Set(all.map(l => l.payer))];
+  // 貼上的帳全是同一個人付的：補上沒付款的另一人，才認得出「我」
+  if(names.length === 1) names.push('我');
   // 哪個名字是「我」：看哪一個和帳本的欠款方向最一致
   const agree = me => groups.filter(g => g.lines.length === 1 && g.txs.length === 1 && Math.abs(lineEff(g.lines[0], me) - appEff(g.txs[0])) < 0.01).length;
   const me = names.sort((a,b) => agree(b) - agree(a))[0];
