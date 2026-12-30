@@ -866,6 +866,10 @@
   .acc-tile small.up{color:var(--green);} .acc-tile small.down{color:var(--red);}
   .bal-savebar button:disabled{opacity:.45;cursor:default;}
   #accountDetails.editing{bottom:auto;top:8vh;max-height:80vh;}
+  #trSubNav{display:none;}
+  .more-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+  .more-grid button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 6px;border-radius:var(--radius);}
+  .more-grid svg{width:24px;height:24px;}
 </style>
 </head>
 <body>
@@ -994,6 +998,12 @@
         </form>
       </details>
       <div class="item-list" id="liabilitiesList"></div>
+    </div>
+
+    <!-- 更多 -->
+    <div class="view" id="view-more">
+      <h2>更多</h2>
+      <div class="more-grid" id="moreGrid"></div>
     </div>
 
     <!-- 記帳 -->
@@ -1609,33 +1619,73 @@ const ICONS = {
   transactions: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h4"/><path d="M8 4v3M16 4v3"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>'
 };
+// 一排分頁：常用的直接放外面，其他收在「更多」
 const TAB_DEFS = [
-  { view:'transactions', label:'記帳' },
-  { view:'projects', label:'專案' },
-  { view:'dashboard', label:'總覽' },
-  { view:'liabilities', label:'負債' },
-  { view:'settings', label:'設定' }
+  { key:'records', view:'transactions', sub:'records', label:'記帳', icon:'transactions' },
+  { key:'ledger', view:'transactions', sub:'ledger', label:'共同帳本', icon:'ledger' },
+  { key:'stats', view:'transactions', sub:'stats', label:'統計', icon:'stats' },
+  { key:'dashboard', view:'dashboard', label:'總覽', icon:'dashboard' },
+  { key:'more', view:'more', label:'更多', icon:'more' }
 ];
+const MORE_ITEMS = [
+  { view:'projects', label:'專案', icon:'projects' },
+  { view:'liabilities', label:'負債', icon:'liabilities' },
+  { view:'transactions', sub:'templates', label:'模板', icon:'templates' },
+  { view:'transactions', sub:'categories', label:'類別', icon:'categories' },
+  { view:'transactions', sub:'import', label:'匯入CSV', icon:'import' },
+  { view:'settings', label:'設定', icon:'settings' }
+];
+const svgIcon_ = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+Object.assign(ICONS, {
+  ledger: svgIcon_('<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.5-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 2 4 5"/>'),
+  stats: svgIcon_('<path d="M4 20h16M7 16v-5M12 16V5M17 16v-8"/>'),
+  more: svgIcon_('<path d="M5 12h.01M12 12h.01M19 12h.01"/>'),
+  templates: svgIcon_('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 10v10"/>'),
+  categories: svgIcon_('<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>'),
+  import: svgIcon_('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>')
+});
 
 function buildTabs(container){
   container.innerHTML = TAB_DEFS.map((t,i) =>
-    `<div class="tab${i===0?' active':''}" data-view="${t.view}">${ICONS[t.view]}<span>${t.label}</span></div>`
+    `<div class="tab${i===0?' active':''}" data-key="${t.key}" data-view="${t.view}" data-sub="${t.sub || ''}">${ICONS[t.icon]}<span>${t.label}</span></div>`
   ).join('');
 }
 buildTabs($('#tabsTop'));
 buildTabs($('#tabsBottom'));
 updateTrFabVisibility();
 
-function switchTab(view){
-  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+// 亮起目前所在的分頁；不在外面那幾個裡的，一律亮「更多」
+function highlightTab_(view, sub){
+  const hit = TAB_DEFS.find(t => t.view === view && (!t.sub || t.sub === sub));
+  const key = hit ? hit.key : 'more';
+  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.key === key));
+}
+function switchTab(view, sub){
+  highlightTab_(view, sub || 'records');
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   currentView = view;
-  renderVisibleSection();
-  // 切換分頁只單純顯示紀錄清單，記帳表單保持收合，要點擊「記帳」（或右下角浮動按鈕）才會跳出
-  updateTrFabVisibility();
+  if(view === 'transactions'){
+    // 沿用原本子分頁按鈕的切換邏輯（按鈕本身已隱藏）
+    const name = sub || 'records';
+    const item = TAB_DEFS.concat(MORE_ITEMS).find(t => t.sub === name);
+    $('#view-transactions > h2').textContent = item.label;
+    $(`#trSubNav button[data-sub="${name}"]`).click();
+  } else {
+    renderVisibleSection();
+    // 切換分頁只單純顯示紀錄清單，記帳表單保持收合，要點擊「記帳」（或右下角浮動按鈕）才會跳出
+    updateTrFabVisibility();
+  }
   window.scrollTo({top:0, behavior:'smooth'});
 }
-$$('.tab').forEach(tab => tab.addEventListener('click', () => switchTab(tab.dataset.view)));
+$$('.tab').forEach(tab => tab.addEventListener('click', () => switchTab(tab.dataset.view, tab.dataset.sub)));
+$('#moreGrid').innerHTML = MORE_ITEMS.map((t,i) =>
+  `<button type="button" data-i="${i}">${ICONS[t.icon]}<span>${t.label}</span></button>`).join('');
+$('#moreGrid').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-i]');
+  if(!btn) return;
+  const item = MORE_ITEMS[btn.dataset.i];
+  switchTab(item.view, item.sub);
+});
 
 // 存 Apps Script 網址／權杖用的 localStorage key。
 // 原本用的是很通用的 'fin_url' / 'fin_token'，如果這個網頁跟其他網頁剛好
